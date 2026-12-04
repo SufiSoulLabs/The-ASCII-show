@@ -1,0 +1,6 @@
+{
+  "name": "Raindrop to Wave",
+  "description": "An ASCII character-frame animation where a raindrop falls from the sky and manifests into a waving person.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
