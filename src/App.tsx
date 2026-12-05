@@ -32,6 +32,12 @@ import {
   renderBreathlessFrame,
 } from './breathlessFrames';
 import { BreathlessAudioEngine } from './breathlessAudio';
+import {
+  SZ_BASE_FPS,
+  SZ_TOTAL_FRAMES,
+  renderScaleZoomFrame,
+} from './scaleZoomFrames';
+import { ScaleZoomAudioEngine } from './scaleZoomAudio';
 import { CHANNELS } from './channels';
 
 const STAGE_BG = '#040508';
@@ -134,6 +140,9 @@ interface WebGLRendererState {
   uPad: WebGLUniformLocation | null;
   uCellSize: WebGLUniformLocation | null;
   uGridSize: WebGLUniformLocation | null;
+  uSceneEnergy: WebGLUniformLocation | null;
+  uFrameSeed: WebGLUniformLocation | null;
+  drawCounter: number;
   cellRgba: Uint8Array;
   cssWidth: number;
   cssHeight: number;
@@ -187,17 +196,22 @@ uniform ivec2 uTargetSize;
 uniform ivec2 uPad;
 uniform ivec2 uCellSize;
 uniform ivec2 uGridSize;
+uniform float uSceneEnergy;
+uniform float uFrameSeed;
 out vec4 outColor;
 
 void main() {
   int px = int(gl_FragCoord.x);
   int py = uTargetSize.y - 1 - int(gl_FragCoord.y);
 
-  // Subtle clean midnight vignette fading smoothly to exact #040508 before canvas edges
+  // Dynamic midnight vignette that collapses cleanly to true obsidian #040508 during blackouts & deep voids
   vec2 uv = vec2(float(px), float(py)) / vec2(uTargetSize);
   vec2 d = (uv - vec2(0.47, 0.42)) * vec2(1.42, 1.32);
   float vig = clamp(1.0 - dot(d, d) * 2.1, 0.0, 1.0);
-  vec3 bg = mix(vec3(0.0157, 0.0196, 0.0314), vec3(0.0353, 0.0431, 0.0667), vig * vig);
+  vec3 obsidian = vec3(0.0157, 0.0196, 0.0314);
+  vec3 midnightLift = vec3(0.0314, 0.0392, 0.0588);
+  vec3 bgSrgb = mix(obsidian, midnightLift, vig * vig * uSceneEnergy);
+  vec3 bgLin = bgSrgb * bgSrgb;
 
   int ox = px - uPad.x;
   int oy = py - uPad.y;
@@ -205,28 +219,67 @@ void main() {
   int gridH = uGridSize.y * uCellSize.y;
 
   if (ox < 0 || oy < 0 || ox >= gridW || oy >= gridH) {
-    outColor = vec4(bg, 1.0);
+    outColor = vec4(bgSrgb, 1.0);
     return;
   }
 
   int col = ox / uCellSize.x;
   int row = oy / uCellSize.y;
+  vec2 fCell = vec2(float(ox) / float(uCellSize.x), float(oy) / float(uCellSize.y));
+
+  // Subtle optical phosphor halation bleeding exclusively off hot incandescent glyphs in linear light
+  vec3 haloLin = vec3(0.0);
+  if (uSceneEnergy > 0.001) {
+    for (int dy = -1; dy <= 1; dy++) {
+      int nr = row + dy;
+      if (nr < 0 || nr >= uGridSize.y) continue;
+      for (int dx = -1; dx <= 1; dx++) {
+        int nc = col + dx;
+        if (nc < 0 || nc >= uGridSize.x) continue;
+        vec4 nCell = texelFetch(uCells, ivec2(nc, nr), 0);
+        int nCode = int(nCell.a * 255.0 + 0.5);
+        if (nCode <= 32 || nCode > 126) continue;
+        vec3 nLin = nCell.rgb * nCell.rgb;
+        float nLum = dot(nLin, vec3(0.2126, 0.7152, 0.0722));
+        float hot = smoothstep(0.32, 0.92, nLum);
+        if (hot <= 0.001) continue;
+        vec2 diff = (fCell - vec2(float(nc) + 0.5, float(nr) + 0.5)) * vec2(1.0, 1.35);
+        float w = exp(-dot(diff, diff) * 1.48);
+        haloLin += nLin * hot * w * 0.082;
+      }
+    }
+  }
+
+  vec3 baseLin = bgLin + haloLin;
+  vec3 outLin = baseLin;
+
   vec4 cell = texelFetch(uCells, ivec2(col, row), 0);
   int code = int(cell.a * 255.0 + 0.5);
 
-  if (code <= 32 || code > 126) {
-    outColor = vec4(bg, 1.0);
-    return;
+  if (code > 32 && code <= 126) {
+    int gi = code - 32;
+    int tileCol = gi & 15;
+    int tileRow = gi >> 4;
+    int gx = ox - col * uCellSize.x;
+    int gy = oy - row * uCellSize.y;
+
+    float a = texelFetch(uAtlas, ivec2(tileCol * uCellSize.x + gx, tileRow * uCellSize.y + gy), 0).r;
+    // Linear-light glyph compositing keeps thin punctuation (stars, rain, sparks) razor-luminous without dark sRGB fringes
+    vec3 glyphLin = cell.rgb * cell.rgb + haloLin * 0.30;
+    outLin = mix(baseLin, glyphLin, a);
   }
 
-  int gi = code - 32;
-  int tileCol = gi & 15;
-  int tileRow = gi >> 4;
-  int gx = ox - col * uCellSize.x;
-  int gy = oy - row * uCellSize.y;
+  vec3 outSrgb = sqrt(clamp(outLin, 0.0, 1.0));
 
-  float a = texelFetch(uAtlas, ivec2(tileCol * uCellSize.x + gx, tileRow * uCellSize.y + gy), 0).r;
-  outColor = vec4(mix(bg, cell.rgb, a), 1.0);
+  // Whisper-subtle luminance-weighted 35mm cinema grain (drops to strictly 0 on true pitch-black blackouts)
+  if (uSceneEnergy > 0.002) {
+    float gHash = fract(sin(dot(gl_FragCoord.xy + vec2(uFrameSeed * 17.3, uFrameSeed * 31.7), vec2(12.9898, 78.233))) * 43758.5453);
+    float luma = dot(outSrgb, vec3(0.299, 0.587, 0.114));
+    float grain = (gHash - 0.5) * 0.021 * smoothstep(0.0, 0.04, uSceneEnergy) * (0.26 + 0.74 * smoothstep(0.0, 0.30, luma));
+    outSrgb = clamp(outSrgb + vec3(grain), 0.0, 1.0);
+  }
+
+  outColor = vec4(outSrgb, 1.0);
 }`;
 
 function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
@@ -324,6 +377,9 @@ function initWebGL2Renderer(canvas: HTMLCanvasElement): WebGLRendererState | nul
     uPad: gl.getUniformLocation(program, 'uPad'),
     uCellSize: gl.getUniformLocation(program, 'uCellSize'),
     uGridSize: gl.getUniformLocation(program, 'uGridSize'),
+    uSceneEnergy: gl.getUniformLocation(program, 'uSceneEnergy'),
+    uFrameSeed: gl.getUniformLocation(program, 'uFrameSeed'),
+    drawCounter: 0,
     cellRgba: new Uint8Array(0),
     cssWidth: 0,
     cssHeight: 0,
@@ -502,12 +558,18 @@ function drawAsciiFrameCrisp(
 
     const totalCells = cols * rows;
     const out = renderer.cellRgba;
+    let litCount = 0;
     for (let i = 0, p = 0, q = 0; i < totalCells; i++, p += 3, q += 4) {
+      const code = chars[i];
+      if (code > 32 && code <= 126) litCount++;
       out[q] = rgb[p];
       out[q + 1] = rgb[p + 1];
       out[q + 2] = rgb[p + 2];
-      out[q + 3] = chars[i];
+      out[q + 3] = code;
     }
+
+    const sceneEnergy = Math.min(1, litCount / (totalCells * 0.20));
+    renderer.drawCounter = (renderer.drawCounter + 1) % 997;
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, renderer.atlasTex);
@@ -517,6 +579,8 @@ function drawAsciiFrameCrisp(
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, out);
 
     gl.useProgram(renderer.program);
+    gl.uniform1f(renderer.uSceneEnergy, sceneEnergy);
+    gl.uniform1f(renderer.uFrameSeed, renderer.drawCounter);
     if (renderer.vao) gl.bindVertexArray(renderer.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return;
@@ -691,10 +755,24 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
     createWorker: () => new Worker(new URL('./breathlessWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => new BreathlessAudioEngine(),
   },
+  6: {
+    id: 6,
+    totalFrames: SZ_TOTAL_FRAMES,
+    baseFps: SZ_BASE_FPS,
+    useFrameWeight: false,
+    defaultSoundOn: false,
+    ariaLabel:
+      'Channel 6: Pure 7-bit ASCII continuous logarithmic zoom plunging from outside the Milky Way spiral galaxy through the Orion-Cygnus Spur, Solar System, Planet Earth, rainforest canopy and river, a sunlit botanical leaf and venation, leaf epidermis and open stoma, a plant cell with cellulose wall and chloroplasts, right-handed B-DNA, a molecular ring, a quantum electron probability cloud, the empty interior of the atom, and into a 12-nucleon Carbon-12 nucleus',
+    renderSync: renderScaleZoomFrame,
+    createWorker: () => new Worker(new URL('./scaleZoomWorker.ts', import.meta.url), { type: 'module' }),
+    createAudio: () => new ScaleZoomAudioEngine(),
+  },
 };
 
 export default function App() {
   const [activeChannelIndex, setActiveChannelIndex] = useState(0);
+  const [pendingChannelIndex, setPendingChannelIndex] = useState<number | null>(null);
+  const [tuningDip, setTuningDip] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [hasInteractedAudio, setHasInteractedAudio] = useState(false);
   const [hintDismissed, setHintDismissed] = useState(false);
@@ -711,6 +789,8 @@ export default function App() {
   const rendererRef = useRef<StageRenderer | null>(null);
   const activeWorkersRef = useRef<Worker[]>([]);
   const defaultSoundMutedRef = useRef(false);
+  const tuneTimersRef = useRef<number[]>([]);
+  const tuneAudioCtxRef = useRef<AudioContext | null>(null);
 
   // Imperative refs keep 30fps playback & canvas draws completely free of React re-renders
   const stageSizeRef = useRef({ width: 1280, height: 720 });
@@ -730,11 +810,12 @@ export default function App() {
         3: new Array(SC_TOTAL_FRAMES),
         4: new Array(BH_TOTAL_FRAMES),
         5: new Array(BR_TOTAL_FRAMES),
+        6: new Array(SZ_TOTAL_FRAMES),
       };
     })()
   );
-  const cachedCountsRef = useRef<Record<number, number>>({ 1: 1, 2: 0, 3: 0, 4: 0, 5: 0 });
-  const cursorsRef = useRef<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+  const cachedCountsRef = useRef<Record<number, number>>({ 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });
+  const cursorsRef = useRef<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });
   const audioEnginesRef = useRef<Record<number, ChannelAudioAdapter | undefined>>({});
 
   const drawCurrentFrame = useCallback((channelId: number) => {
@@ -991,9 +1072,15 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [activeId, tabHidden, drawCurrentFrame]);
 
-  // Clean up all procedural Web Audio engines on unmount
+  // Clean up all procedural Web Audio engines & pending tune timers on unmount
   useEffect(() => {
     return () => {
+      for (const id of tuneTimersRef.current) window.clearTimeout(id);
+      tuneTimersRef.current = [];
+      if (tuneAudioCtxRef.current) {
+        void tuneAudioCtxRef.current.close();
+        tuneAudioCtxRef.current = null;
+      }
       for (const ch of CHANNELS) {
         audioEnginesRef.current[ch.id]?.dispose();
         audioEnginesRef.current[ch.id] = undefined;
@@ -1001,10 +1088,69 @@ export default function App() {
     };
   }, []);
 
-  // Route audio cleanly to the active channel and pause/silence inactive channels or hidden tabs
+  // Whisper-quiet analog relay click + brief filtered static brush when switching channels with sound on
+  const playTuneBrush = useCallback(() => {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    let ctx = tuneAudioCtxRef.current;
+    if (!ctx) {
+      ctx = new AudioCtx();
+      tuneAudioCtxRef.current = ctx;
+    }
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+
+    // 1. Brief 135ms bandpassed static whisper
+    const len = Math.floor(ctx.sampleRate * 0.14);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1150, now);
+    filter.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.048, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.135);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+
+    // 2. Soft muted analog switch thump (175Hz -> 90Hz over 24ms)
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.exponentialRampToValueAtTime(90, now + 0.024);
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.linearRampToValueAtTime(0.032, now + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.03);
+  }, []);
+
+  // Route audio cleanly to the active (or incoming during tune dip) channel and silence inactive channels or hidden tabs
+  const effectiveAudioId = CHANNELS[pendingChannelIndex ?? activeChannelIndex]?.id ?? activeId;
   useEffect(() => {
-    syncAudioEngines(activeId, soundEnabled, tabHidden);
-  }, [activeId, soundEnabled, tabHidden, syncAudioEngines]);
+    syncAudioEngines(effectiveAudioId, soundEnabled, tabHidden);
+  }, [effectiveAudioId, soundEnabled, tabHidden, syncAudioEngines]);
 
   const setSound = useCallback(
     (next: boolean) => {
@@ -1024,22 +1170,49 @@ export default function App() {
     setSound(next);
   }, [soundEnabled, activeId, setSound]);
 
-  const cycleChannel = useCallback(() => {
-    const nextIndex = (activeChannelIndex + 1) % CHANNELS.length;
-    const nextCh = CHANNELS[nextIndex];
-    const nextId = nextCh?.id ?? 1;
-    setActiveChannelIndex(nextIndex);
+  const selectChannel = useCallback(
+    (nextIndex: number) => {
+      if (nextIndex < 0 || nextIndex >= CHANNELS.length) return;
+      const currentEffective = pendingChannelIndex ?? activeChannelIndex;
+      if (nextIndex === currentEffective) return;
 
-    // Frosted Glass (Channel 2) starts with volume ON by default when tuned into (unlocked synchronously inside click gesture)
-    if (CHANNEL_CONFIGS[nextId]?.defaultSoundOn && !defaultSoundMutedRef.current) {
-      setHasInteractedAudio(true);
-      setHintDismissed(true);
-      setSoundEnabled(true);
-      syncAudioEngines(nextId, true, tabHiddenRef.current);
-    } else {
-      syncAudioEngines(nextId, soundEnabledRef.current, tabHiddenRef.current);
-    }
-  }, [activeChannelIndex, syncAudioEngines]);
+      const nextCh = CHANNELS[nextIndex];
+      const nextId = nextCh?.id ?? 1;
+
+      for (const id of tuneTimersRef.current) window.clearTimeout(id);
+      tuneTimersRef.current = [];
+
+      // Unlock/route audio synchronously inside the user gesture so browser autoplay policies stay happy
+      const autoEnable = Boolean(CHANNEL_CONFIGS[nextId]?.defaultSoundOn && !defaultSoundMutedRef.current);
+      const willHaveSound = autoEnable || soundEnabledRef.current;
+      if (autoEnable) {
+        setHasInteractedAudio(true);
+        setHintDismissed(true);
+        setSoundEnabled(true);
+      }
+      if (willHaveSound && !tabHiddenRef.current) {
+        playTuneBrush();
+      }
+      syncAudioEngines(nextId, willHaveSound, tabHiddenRef.current);
+
+      // Brief ~180ms analog channel-tune dip through #040508 black, always starting the incoming channel from frame 0
+      setPendingChannelIndex(nextIndex);
+      setTuningDip(true);
+
+      const swapTimer = window.setTimeout(() => {
+        cursorsRef.current[nextId] = 0;
+        setActiveChannelIndex(nextIndex);
+        setPendingChannelIndex(null);
+
+        const revealTimer = window.setTimeout(() => {
+          setTuningDip(false);
+        }, 28);
+        tuneTimersRef.current.push(revealTimer);
+      }, 88);
+      tuneTimersRef.current.push(swapTimer);
+    },
+    [activeChannelIndex, pendingChannelIndex, playTuneBrush, syncAudioEngines]
+  );
 
   const handleStageClick = useCallback(() => {
     if (activeChannel.hasAudio && !hasInteractedAudio && !soundEnabled) {
@@ -1047,22 +1220,28 @@ export default function App() {
     }
   }, [activeChannel.hasAudio, hasInteractedAudio, soundEnabled, setSound]);
 
-  // Keyboard shortcut: M to toggle sound
+  // Keyboard shortcuts: M to toggle sound, 1-6 to jump directly to a channel
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.key === 'm' || e.key === 'M') && activeChannel.hasAudio) {
         e.preventDefault();
         toggleSound();
+        return;
+      }
+      const num = Number(e.key);
+      if (num >= 1 && num <= CHANNELS.length) {
+        e.preventDefault();
+        selectChannel(num - 1);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeChannel.hasAudio, toggleSound]);
+  }, [activeChannel.hasAudio, toggleSound, selectChannel]);
 
   const canClickStageForSound = activeChannel.hasAudio && !hasInteractedAudio && !soundEnabled;
   const showSoundInvite = canClickStageForSound && !hintDismissed;
-  const nextChannel = CHANNELS[(activeChannelIndex + 1) % CHANNELS.length];
 
   return (
     <main
@@ -1073,20 +1252,39 @@ export default function App() {
         canClickStageForSound ? 'cursor-pointer' : 'cursor-default'
       }`}
     >
-      <canvas ref={canvasRef} className="block select-none" />
+      <canvas
+        ref={canvasRef}
+        className={`block select-none transition-opacity ${
+          tuningDip ? 'opacity-0 duration-75' : 'opacity-100 duration-150'
+        }`}
+      />
 
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          cycleChannel();
-        }}
-        aria-label={`Current channel: ${activeChannel.label}. Switch to ${nextChannel.label}`}
-        title={`Switch to ${nextChannel.label}`}
-        className="fixed top-4 left-4 sm:top-6 sm:left-6 z-20 inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-lg border border-white/[0.12] bg-[#040508]/60 backdrop-blur-sm font-mono text-xs font-medium tracking-wide text-zinc-300 opacity-40 hover:opacity-100 hover:text-zinc-100 focus-visible:opacity-100 transition-all duration-300 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 cursor-pointer"
+      <nav
+        aria-label="Channels"
+        onClick={(e) => e.stopPropagation()}
+        className="fixed top-4 left-4 sm:top-6 sm:left-6 z-20 inline-flex items-center gap-1 p-1 rounded-lg border border-white/[0.12] bg-[#040508]/65 backdrop-blur-sm opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300"
       >
-        {activeChannel.label}
-      </button>
+        {CHANNELS.map((ch, idx) => {
+          const isActive = idx === (pendingChannelIndex ?? activeChannelIndex);
+          return (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => selectChannel(idx)}
+              aria-pressed={isActive}
+              aria-label={ch.label}
+              title={`${ch.label} (${ch.id})`}
+              className={`inline-flex items-center justify-center min-w-[30px] sm:min-w-[34px] h-[30px] sm:h-[32px] px-2 rounded-md font-mono text-xs font-medium transition-colors duration-200 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400 cursor-pointer ${
+                isActive
+                  ? 'bg-white/[0.16] text-zinc-50 border border-white/[0.22]'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] border border-transparent'
+              }`}
+            >
+              {ch.id}
+            </button>
+          );
+        })}
+      </nav>
 
       {activeChannel.hasAudio && (
         <button

@@ -4,6 +4,7 @@ import {
   BREATHLESS_SPASMS,
   getBlackoutAmount,
 } from './breathlessFrames';
+import { connectSpatialMaster } from './spatialMaster';
 
 const BUBBLE_CUE_FRAMES = new Set([6, 18, 30, 44, 59, 75, 92, 108]);
 
@@ -46,7 +47,12 @@ export class BreathlessAudioEngine {
     const ctx = new AudioCtx();
     const master = ctx.createGain();
     master.gain.value = 0.0001;
-    master.connect(ctx.destination);
+    connectSpatialMaster(ctx, master, {
+      roomWet: 0.16,
+      roomDecay: 1.25,
+      roomDampHz: 920,
+      widthSec: 0.009,
+    });
 
     // Seamless 3.5-second stereo pink noise buffer for water pressure, choked spasms & gasp
     const length = Math.floor(ctx.sampleRate * 3.5);

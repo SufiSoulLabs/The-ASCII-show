@@ -30,4 +30,9 @@ export const CHANNELS: readonly ChannelDefinition[] = [
     label: 'Channel 5',
     hasAudio: true,
   },
+  {
+    id: 6,
+    label: 'Channel 6',
+    hasAudio: true,
+  },
 ];

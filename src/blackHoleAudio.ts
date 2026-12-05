@@ -1,4 +1,5 @@
 import { BH_TOTAL_FRAMES } from './blackHoleFrames';
+import { connectSpatialMaster } from './spatialMaster';
 
 /**
  * Procedural Web Audio API soundscape for Channel 4 (The Black Hole Plunge):
@@ -55,7 +56,12 @@ export class BlackHoleAudioEngine {
     const ctx = new AudioCtx();
     const master = ctx.createGain();
     master.gain.value = 0.0001;
-    master.connect(ctx.destination);
+    connectSpatialMaster(ctx, master, {
+      roomWet: 0.2,
+      roomDecay: 2.2,
+      roomDampHz: 1650,
+      widthSec: 0.011,
+    });
 
     // Seamless 3.5-second stereo pink noise buffer
     const length = Math.floor(ctx.sampleRate * 3.5);

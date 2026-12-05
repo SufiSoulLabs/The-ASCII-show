@@ -1,4 +1,5 @@
 import { SC_TOTAL_FRAMES } from './sunCrushFrames';
+import { connectSpatialMaster } from './spatialMaster';
 
 /**
  * Pure deep-space atmospheric soundscape for Channel 3 (non-musical, zero harsh static):
@@ -39,7 +40,12 @@ export class SunCrushAudioEngine {
     const ctx = new AudioCtx();
     const master = ctx.createGain();
     master.gain.value = 0.0001;
-    master.connect(ctx.destination);
+    connectSpatialMaster(ctx, master, {
+      roomWet: 0.17,
+      roomDecay: 1.9,
+      roomDampHz: 1800,
+      widthSec: 0.01,
+    });
 
     // 1. Deep, dark cavernous brownian air bed (filtered strictly below 145 Hz — pure warm space depth)
     const length = Math.floor(ctx.sampleRate * 4.0);

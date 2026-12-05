@@ -1,4 +1,5 @@
 import { AUDIO_CUES } from './asciiFrames';
+import { connectSpatialMaster } from './spatialMaster';
 
 interface FootstepCue {
   frame: number;
@@ -45,7 +46,12 @@ export class NoirAudioEngine {
     const ctx = new AudioCtx();
     const master = ctx.createGain();
     master.gain.value = 0.0001;
-    master.connect(ctx.destination);
+    connectSpatialMaster(ctx, master, {
+      roomWet: 0.13,
+      roomDecay: 1.15,
+      roomDampHz: 2500,
+      widthSec: 0.008,
+    });
 
     // Subtle rain-slicked midnight alley slapback / echo return (adds instant cinematic space!)
     const alleySend = ctx.createGain();

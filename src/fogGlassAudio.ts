@@ -1,3 +1,5 @@
+import { connectSpatialMaster } from './spatialMaster';
+
 /**
  * Realistic procedural Foley audio for Channel 4 (Frosted Glass):
  *   - ZERO music, ZERO constant drone, ZERO background static!
@@ -24,7 +26,12 @@ export class FogGlassAudioEngine {
     const ctx = new AudioCtx();
     const master = ctx.createGain();
     master.gain.value = 0.0001;
-    master.connect(ctx.destination);
+    connectSpatialMaster(ctx, master, {
+      roomWet: 0.16,
+      roomDecay: 0.85,
+      roomDampHz: 3100,
+      widthSec: 0.007,
+    });
 
     // 2.0s clean filtered pink-noise buffer used strictly for brief transient knock clicks & damp glass wipe friction
     const length = Math.floor(ctx.sampleRate * 2.0);
