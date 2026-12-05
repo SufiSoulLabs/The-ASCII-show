@@ -1,4 +1,4 @@
-import { CELL_ASPECT, type AsciiFrame } from './asciiFrames';
+import { CELL_ASPECT, type AsciiFrame } from './frameTypes';
 
 export const BR_COLS = 280;
 export const BR_ROWS = 126;

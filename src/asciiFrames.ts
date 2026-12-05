@@ -1,11 +1,5 @@
-export type AnimationPhase =
-  | 'The Ember'
-  | 'Smoke Veil'
-  | 'Coalescing'
-  | 'Manifesting'
-  | 'Tipping Hat'
-  | 'Lighting Up'
-  | 'Walking Off';
+import { CELL_ASPECT, type AnimationPhase, type AsciiFrame } from './frameTypes';
+export { CELL_ASPECT, type AnimationPhase, type AsciiFrame };
 
 export type ResolutionMode = 'standard' | 'ultra';
 
@@ -14,27 +8,10 @@ export const RESOLUTION_PRESETS: Record<ResolutionMode, { cols: number; rows: nu
   ultra: { cols: 340, rows: 154 },
 };
 
-export interface AsciiFrame {
-  /** Flat ASCII char codes (length = cols * rows) */
-  chars: Uint8Array;
-  /** Flat RGB color triplets (length = cols * rows * 3) */
-  rgb: Uint8Array;
-  /** Grid width for this frame */
-  cols: number;
-  /** Grid height for this frame */
-  rows: number;
-  phase: AnimationPhase;
-  /** Relative frame duration multiplier (1 = base frame interval) */
-  weight: number;
-}
-
 export let GRID_COLS = RESOLUTION_PRESETS.standard.cols;
 export let GRID_ROWS = RESOLUTION_PRESETS.standard.rows;
 export const BASE_FPS = 30;
 const TIME_SCALE = 20 / BASE_FPS;
-
-// Tight cinema-leading monospace aspect ratio for denser, engraving-grade photographic ASCII
-export const CELL_ASPECT = 1.66;
 
 // Perspective 85mm portrait cinema camera looking at the rain-slicked midnight boulevard
 const WORLD_HEIGHT = 2.08;
