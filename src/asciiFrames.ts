@@ -1043,71 +1043,79 @@ function evalHumanSdf(wx: number, py: number, wz: number, rig: HumanRig, compute
     const hcy = rig.headC.y;
     const hcz = rig.headC.z;
 
-    const cranium = sdEllipsoid(hx, hy, hz, hcx, hcy - 0.015, hcz - 0.008, 0.076, 0.090, 0.090);
-    const cheekbones = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.016, hcz + 0.021, 0.074, 0.040, 0.076);
-    const jaw = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.054, hcz + 0.020, 0.058, 0.053, 0.070);
-    const chin = sdSphere(hx, hy, hz, hcx, hcy + 0.088, hcz + 0.054, 0.024);
-    head = smin(smin(cranium, cheekbones, 0.022), smin(jaw, chin, 0.018), 0.018);
+    const cranium = sdEllipsoid(hx, hy, hz, hcx, hcy - 0.016, hcz - 0.008, 0.075, 0.090, 0.089);
+    const cheekbones = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.015, hcz + 0.024, 0.078, 0.032, 0.078);
+    const jaw = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.056, hcz + 0.019, 0.051, 0.052, 0.068);
+    const chin = sdSphere(hx, hy, hz, hcx, hcy + 0.089, hcz + 0.055, 0.022);
+    head = smin(smin(cranium, cheekbones, 0.018), smin(jaw, chin, 0.015), 0.015);
 
     if (m > 0.42) {
-      const lHollow = sdEllipsoid(hx, hy, hz, hcx - 0.054, hcy + 0.044, hcz + 0.064, 0.021, 0.023, 0.021);
-      const rHollow = sdEllipsoid(hx, hy, hz, hcx + 0.054, hcy + 0.044, hcz + 0.064, 0.021, 0.023, 0.021);
-      head = smax(head, -lHollow, 0.011);
-      head = smax(head, -rHollow, 0.011);
+      // Deeper gaunt buccal/sub-zygomatic cheek hollows + subtle sunken temples for a slightly skullish silhouette
+      const lHollow = sdEllipsoid(hx, hy, hz, hcx - 0.050, hcy + 0.044, hcz + 0.067, 0.025, 0.028, 0.026);
+      const rHollow = sdEllipsoid(hx, hy, hz, hcx + 0.050, hcy + 0.044, hcz + 0.067, 0.025, 0.028, 0.026);
+      const lTemple = sdEllipsoid(hx, hy, hz, hcx - 0.066, hcy - 0.014, hcz + 0.040, 0.016, 0.022, 0.020);
+      const rTemple = sdEllipsoid(hx, hy, hz, hcx + 0.066, hcy - 0.014, hcz + 0.040, 0.016, 0.022, 0.020);
+      head = smax(head, -lHollow, 0.008);
+      head = smax(head, -rHollow, 0.008);
+      head = smax(head, -lTemple, 0.009);
+      head = smax(head, -rTemple, 0.009);
 
-      // Heavier world-weary detective brow ridge casting shadow over eyes
+      // Sharp bony supraorbital brow ridge casting deep dark shadow into the eye sockets
       const brow = sdTaperedCapsule(
         hx, hy, hz,
-        hcx - 0.047, hcy - 0.014, hcz + 0.077,
-        hcx + 0.047, hcy - 0.014, hcz + 0.077,
-        0.0142, 0.0142
+        hcx - 0.048, hcy - 0.015, hcz + 0.079,
+        hcx + 0.048, hcy - 0.015, hcz + 0.079,
+        0.0148, 0.0148
       );
-      head = smin(head, brow, 0.010);
+      head = smin(head, brow, 0.008);
 
-      const lOrb = sdEllipsoid(hx, hy, hz, hcx - 0.028, hcy + 0.002, hcz + 0.085, 0.021, 0.015, 0.024);
-      const rOrb = sdEllipsoid(hx, hy, hz, hcx + 0.028, hcy + 0.002, hcz + 0.085, 0.021, 0.015, 0.024);
-      head = smax(head, -lOrb, 0.007);
-      head = smax(head, -rOrb, 0.007);
+      // Deeper, wider sunken orbital sockets catching dark skull-like chiaroscuro shadows
+      const lOrb = sdEllipsoid(hx, hy, hz, hcx - 0.028, hcy + 0.003, hcz + 0.088, 0.0235, 0.0185, 0.029);
+      const rOrb = sdEllipsoid(hx, hy, hz, hcx + 0.028, hcy + 0.003, hcz + 0.088, 0.0235, 0.0185, 0.029);
+      head = smax(head, -lOrb, 0.005);
+      head = smax(head, -rOrb, 0.005);
 
-      const lEye = sdSphere(hx, hy, hz, hcx - 0.028, hcy + 0.002, hcz + 0.069, 0.014);
-      const rEye = sdSphere(hx, hy, hz, hcx + 0.028, hcy + 0.002, hcz + 0.069, 0.014);
+      const lEye = sdSphere(hx, hy, hz, hcx - 0.028, hcy + 0.003, hcz + 0.065, 0.0132);
+      const rEye = sdSphere(hx, hy, hz, hcx + 0.028, hcy + 0.003, hcz + 0.065, 0.0132);
       eyeWhiteDist = lEye < rEye ? lEye : rEye;
 
       if (rig.blink < 0.65) {
-        const gazeOffX = rig.eyeGazeX * 0.0068;
-        const gazeOffY = rig.eyeGazeY * 0.0054;
-        const lIris = sdSphere(hx, hy, hz, hcx - 0.027 + gazeOffX, hcy + 0.002 + gazeOffY, hcz + 0.0785, 0.0078);
-        const rIris = sdSphere(hx, hy, hz, hcx + 0.027 + gazeOffX, hcy + 0.002 + gazeOffY, hcz + 0.0785, 0.0078);
+        const gazeOffX = rig.eyeGazeX * 0.0064;
+        const gazeOffY = rig.eyeGazeY * 0.0050;
+        const lIris = sdSphere(hx, hy, hz, hcx - 0.027 + gazeOffX, hcy + 0.003 + gazeOffY, hcz + 0.0745, 0.0076);
+        const rIris = sdSphere(hx, hy, hz, hcx + 0.027 + gazeOffX, hcy + 0.003 + gazeOffY, hcz + 0.0745, 0.0076);
         irisDist = lIris < rIris ? lIris : rIris;
       }
 
-      const lidDrop = lerp(-0.007, 0.007, rig.blink);
-      const lLid = sdEllipsoid(hx, hy, hz, hcx - 0.028, hcy + lidDrop, hcz + 0.077, 0.019, 0.011 + rig.blink * 0.007, 0.015);
-      const rLid = sdEllipsoid(hx, hy, hz, hcx + 0.028, hcy + lidDrop, hcz + 0.077, 0.019, 0.011 + rig.blink * 0.007, 0.015);
-      head = smin(head, lLid < rLid ? lLid : rLid, 0.005);
+      const lidDrop = lerp(-0.008, 0.007, rig.blink);
+      const lLid = sdEllipsoid(hx, hy, hz, hcx - 0.028, hcy + lidDrop, hcz + 0.074, 0.0185, 0.0095 + rig.blink * 0.007, 0.014);
+      const rLid = sdEllipsoid(hx, hy, hz, hcx + 0.028, hcy + lidDrop, hcz + 0.074, 0.0185, 0.0095 + rig.blink * 0.007, 0.014);
+      head = smin(head, lLid < rLid ? lLid : rLid, 0.004);
 
-      // Rugged nose bridge, sculpted tip & alar wings
+      // Narrower bony nasal bridge & subtle piriform shadow beneath a sharp nose tip
       const noseBridge = sdTaperedCapsule(
         hx, hy, hz,
-        hcx, hcy - 0.008, hcz + 0.075,
-        hcx, hcy + 0.030, hcz + 0.100,
-        0.0092, 0.0118
+        hcx, hcy - 0.009, hcz + 0.076,
+        hcx, hcy + 0.029, hcz + 0.097,
+        0.0076, 0.0096
       );
-      const noseTip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.032, hcz + 0.098, 0.0145, 0.0105, 0.0125);
-      const noseWing = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.036, hcz + 0.088, 0.021, 0.0085, 0.010);
-      head = smin(head, smin(smin(noseBridge, noseTip, 0.006), noseWing, 0.006), 0.007);
+      const noseTip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.030, hcz + 0.094, 0.0115, 0.0088, 0.0108);
+      const noseWing = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.034, hcz + 0.086, 0.0165, 0.0072, 0.0085);
+      head = smin(head, smin(smin(noseBridge, noseTip, 0.005), noseWing, 0.005), 0.006);
+      const nasalHollow = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.039, hcz + 0.090, 0.0115, 0.0075, 0.011);
+      head = smax(head, -nasalHollow, 0.004);
 
-      // Confident, understated gentleman's smile
-      const upperLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.055, hcz + 0.081, 0.025, 0.0068, 0.012);
-      const lowerLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.062, hcz + 0.079, 0.022, 0.0078, 0.012);
-      lipDist = smin(upperLip, lowerLip, 0.004);
+      // Thin, taut, gaunt mouth line echoing subtle skeletal jaw tension
+      const upperLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.056, hcz + 0.079, 0.025, 0.0054, 0.011);
+      const lowerLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.062, hcz + 0.077, 0.022, 0.0062, 0.011);
+      lipDist = smin(upperLip, lowerLip, 0.003);
       const smileLine = sdTaperedCapsule(
         hx, hy, hz,
-        hcx - 0.024, hcy + 0.059, hcz + 0.091,
-        hcx + 0.026, hcy + 0.056, hcz + 0.090,
-        0.0030, 0.0030
+        hcx - 0.026, hcy + 0.059, hcz + 0.089,
+        hcx + 0.027, hcy + 0.057, hcz + 0.088,
+        0.0034, 0.0034
       );
-      lipDist = smax(lipDist, -smileLine, 0.003);
+      lipDist = smax(lipDist, -smileLine, 0.0025);
 
       const lBrowHair = sdTaperedCapsule(hx, hy, hz, hcx - 0.045, hcy - 0.014, hcz + 0.082, hcx - 0.010, hcy - 0.016, hcz + 0.084, 0.0056, 0.0062);
       const rBrowHair = sdTaperedCapsule(hx, hy, hz, hcx + 0.010, hcy - 0.016, hcz + 0.084, hcx + 0.045, hcy - 0.014, hcz + 0.082, 0.0062, 0.0056);
@@ -2477,27 +2485,27 @@ function renderPerspectiveSdf(
 
         switch (mat) {
           case MAT_SKIN: {
-            // Clear, sculpted noir complexion with crisp 5-o'clock jaw stubble contrast
+            // Pale, gaunt bone-ivory noir complexion with shadowy hollow-jaw contrast
             const isStubble = outStubble > 0;
             const stubGrain = isStubble ? Math.sin(lx * 420 + ly * 370) * 0.016 : 0;
-            tr = isStubble ? 188 : 232;
-            tg = isStubble ? 156 : 194;
-            tb = isStubble ? 138 : 168;
-            ta = (isStubble ? 0.76 : 0.88) + stubGrain;
-            ts = 0.16; tp = 12; tsss = 0.20;
+            tr = isStubble ? 162 : 226;
+            tg = isStubble ? 152 : 214;
+            tb = isStubble ? 142 : 198;
+            ta = (isStubble ? 0.68 : 0.88) + stubGrain;
+            ts = 0.22; tp = 15; tsss = 0.12;
             break;
           }
           case MAT_LIP:
-            tr = 186; tg = 120; tb = 108;
-            ta = 0.74; ts = 0.22; tp = 14; tsss = 0.14;
+            tr = 152; tg = 126; tb = 118;
+            ta = 0.62; ts = 0.18; tp = 14; tsss = 0.08;
             break;
           case MAT_EYE_WHITE:
-            tr = 244; tg = 246; tb = 252;
-            ta = 1.0; ts = 0.70; tp = 28;
+            tr = 196; tg = 204; tb = 214;
+            ta = 0.78; ts = 0.72; tp = 28;
             break;
           case MAT_IRIS:
-            tr = 54; tg = 74; tb = 94;
-            ta = 0.24; ts = 1.25; tp = 40;
+            tr = 42; tg = 54; tb = 68;
+            ta = 0.18; ts = 1.35; tp = 44;
             break;
           case MAT_HAIR:
             tr = 88; tg = 76; tb = 70;
