@@ -1,43 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { CELL_ASPECT, type AsciiFrame } from './frameTypes';
 import {
-  BASE_FPS,
-  CELL_ASPECT,
-  TOTAL_FRAMES,
-  getAsciiFrame,
-  type AsciiFrame,
-} from './asciiFrames';
-import { NoirAudioEngine } from './noirAudio';
-import {
+  AB_BASE_FPS,
+  AB_TOTAL_FRAMES,
+  AU_BASE_FPS,
+  AU_TOTAL_FRAMES,
   BH_BASE_FPS,
   BH_TOTAL_FRAMES,
-  renderBlackHoleFrame,
-} from './blackHoleFrames';
-import { BlackHoleAudioEngine } from './blackHoleAudio';
-import {
-  SC_BASE_FPS,
-  SC_TOTAL_FRAMES,
-  renderSunCrushFrame,
-} from './sunCrushFrames';
-import { SunCrushAudioEngine } from './sunCrushAudio';
-import {
-  FG_BASE_FPS,
-  FG_TOTAL_FRAMES,
-  renderFogGlassFrame,
-} from './fogGlassFrames';
-import { FogGlassAudioEngine } from './fogGlassAudio';
-import {
   BR_BASE_FPS,
   BR_TOTAL_FRAMES,
-  renderBreathlessFrame,
-} from './breathlessFrames';
-import { BreathlessAudioEngine } from './breathlessAudio';
-import {
+  CH1_BASE_FPS,
+  CH1_TOTAL_FRAMES,
+  FG_BASE_FPS,
+  FG_TOTAL_FRAMES,
+  SC_BASE_FPS,
+  SC_TOTAL_FRAMES,
   SZ_BASE_FPS,
   SZ_TOTAL_FRAMES,
-  renderScaleZoomFrame,
-} from './scaleZoomFrames';
+} from './channelMeta';
+import { NoirAudioEngine } from './noirAudio';
+import { BlackHoleAudioEngine } from './blackHoleAudio';
+import { SunCrushAudioEngine } from './sunCrushAudio';
+import { FogGlassAudioEngine } from './fogGlassAudio';
+import { BreathlessAudioEngine } from './breathlessAudio';
 import { ScaleZoomAudioEngine } from './scaleZoomAudio';
+import { AbyssAudioEngine } from './abyssAudio';
+import { AuroraAudioEngine } from './auroraAudio';
 import { CHANNELS } from './channels';
 
 const STAGE_BG = '#040508';
@@ -60,14 +49,21 @@ interface CrispAtlas {
 function buildCrispGlyphAtlas(cellPxW: number, cellPxH: number): CrispAtlas {
   const atlasW = ATLAS_COLS * cellPxW;
   const atlasH = ATLAS_ROWS * cellPxH;
+  // 2x supersampling eliminates uneven sub-pixel hinting on thin punctuation across 1080p & Retina displays
+  const ss = 2;
+  const ssCellW = cellPxW * ss;
+  const ssCellH = cellPxH * ss;
+  const ssW = atlasW * ss;
+  const ssH = atlasH * ss;
+
   const canvas = document.createElement('canvas');
-  canvas.width = atlasW;
-  canvas.height = atlasH;
+  canvas.width = ssW;
+  canvas.height = ssH;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.clearRect(0, 0, atlasW, atlasH);
+  ctx.clearRect(0, 0, ssW, ssH);
 
   // Semibold 600 sized strictly within each tile so wide glyphs (@, W, %, #) stay open and never bleed into neighbors
-  const fontSizePx = Math.min(cellPxW / 0.62, cellPxH * 0.84);
+  const fontSizePx = Math.min(cellPxW / 0.62, cellPxH * 0.84) * ss;
   ctx.font = `600 ${fontSizePx.toFixed(2)}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -75,20 +71,30 @@ function buildCrispGlyphAtlas(cellPxW: number, cellPxH: number): CrispAtlas {
 
   for (let code = 33; code <= 126; code++) {
     const idx = code - 32;
-    const ox = (idx & 15) * cellPxW;
-    const oy = (idx >> 4) * cellPxH;
+    const ox = (idx & 15) * ssCellW;
+    const oy = (idx >> 4) * ssCellH;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox, oy, cellPxW, cellPxH);
+    ctx.rect(ox, oy, ssCellW, ssCellH);
     ctx.clip();
-    ctx.fillText(String.fromCharCode(code), ox + cellPxW * 0.5, oy + cellPxH * 0.52);
+    ctx.fillText(String.fromCharCode(code), ox + ssCellW * 0.5, oy + ssCellH * 0.52);
     ctx.restore();
   }
 
-  const rgba = ctx.getImageData(0, 0, atlasW, atlasH).data;
+  const rgba = ctx.getImageData(0, 0, ssW, ssH).data;
   const raw = new Uint8Array(atlasW * atlasH);
-  for (let i = 0; i < raw.length; i++) {
-    raw[i] = rgba[i * 4 + 3];
+  for (let y = 0; y < atlasH; y++) {
+    const dstRow = y * atlasW;
+    const srcRow0 = y * 2 * ssW;
+    const srcRow1 = (y * 2 + 1) * ssW;
+    for (let x = 0; x < atlasW; x++) {
+      const sx = x * 2;
+      const a00 = rgba[(srcRow0 + sx) * 4 + 3];
+      const a10 = rgba[(srcRow0 + sx + 1) * 4 + 3];
+      const a01 = rgba[(srcRow1 + sx) * 4 + 3];
+      const a11 = rgba[(srcRow1 + sx + 1) * 4 + 3];
+      raw[dstRow + x] = (a00 + a10 + a01 + a11 + 2) >> 2;
+    }
   }
 
   // Per-tile subtle unsharp mask + balanced contrast curve: razor-crisp edges without bloating dense glyphs or dropping fine dots
@@ -200,6 +206,19 @@ uniform float uSceneEnergy;
 uniform float uFrameSeed;
 out vec4 outColor;
 
+vec3 samplePeakHalo(int nc, int nr, vec2 fCell) {
+  if (nc < 0 || nc >= uGridSize.x || nr < 0 || nr >= uGridSize.y) return vec3(0.0);
+  vec4 nCell = texelFetch(uCells, ivec2(nc, nr), 0);
+  int nCode = int(nCell.a * 255.0 + 0.5);
+  if (nCode <= 32 || nCode > 126) return vec3(0.0);
+  vec3 nLin = nCell.rgb * nCell.rgb;
+  float nLum = dot(nLin, vec3(0.2126, 0.7152, 0.0722));
+  float peak = smoothstep(0.55, 0.96, nLum);
+  if (peak <= 0.001) return vec3(0.0);
+  vec2 diff = (fCell - vec2(float(nc) + 0.5, float(nr) + 0.5)) * vec2(1.0, 1.35);
+  return nLin * peak * exp(-dot(diff, diff) * 0.68) * 0.052;
+}
+
 void main() {
   int px = int(gl_FragCoord.x);
   int py = uTargetSize.y - 1 - int(gl_FragCoord.y);
@@ -248,6 +267,11 @@ void main() {
         haloLin += nLin * hot * w * 0.082;
       }
     }
+    // 4 outer cardinal +/-2-cell taps strictly for intense incandescent peaks (zero local arrays for universal WebGL2 compatibility)
+    haloLin += samplePeakHalo(col - 2, row, fCell);
+    haloLin += samplePeakHalo(col + 2, row, fCell);
+    haloLin += samplePeakHalo(col, row - 2, fCell);
+    haloLin += samplePeakHalo(col, row + 2, fCell);
   }
 
   vec3 baseLin = bgLin + haloLin;
@@ -269,7 +293,9 @@ void main() {
     outLin = mix(baseLin, glyphLin, a);
   }
 
-  vec3 outSrgb = sqrt(clamp(outLin, 0.0, 1.0));
+  // Soft highlight-preserving shoulder above 0.74 linear: prevents bright colored cores from clipping to flat white
+  vec3 toneLin = outLin / (1.0 + max(vec3(0.0), outLin - 0.74) * 0.52);
+  vec3 outSrgb = sqrt(clamp(toneLin, 0.0, 1.0));
 
   // Whisper-subtle luminance-weighted 35mm cinema grain (drops to strictly 0 on true pitch-black blackouts)
   if (uSceneEnergy > 0.002) {
@@ -679,7 +705,6 @@ interface ChannelRuntimeConfig {
   useFrameWeight: boolean;
   defaultSoundOn: boolean;
   ariaLabel: string;
-  renderSync: (index: number) => AsciiFrame;
   createWorker: () => Worker;
   createAudio: () => ChannelAudioAdapter;
   extraInit?: Record<string, unknown>;
@@ -688,13 +713,12 @@ interface ChannelRuntimeConfig {
 const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
   1: {
     id: 1,
-    totalFrames: TOTAL_FRAMES,
-    baseFps: BASE_FPS,
+    totalFrames: CH1_TOTAL_FRAMES,
+    baseFps: CH1_BASE_FPS,
     useFrameWeight: true,
     defaultSoundOn: false,
     ariaLabel:
       'Channel 1: Recursive ASCII animation of a glowing cigarette ember drifting across a rain-slicked midnight boulevard whose swirling smoke sculpts a 1940s noir gentleman in an open brown longjacket and fedora',
-    renderSync: (idx) => getAsciiFrame(idx, 'standard'),
     createWorker: () => new Worker(new URL('./asciiWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => {
       const engine = new NoirAudioEngine();
@@ -715,7 +739,6 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
     defaultSoundOn: true,
     ariaLabel:
       'Channel 2: Pure 7-bit ASCII animation of a frosted foggy glass screen with a realistic hand knocking from the other side and wiping clear sweeping arcs through the condensation',
-    renderSync: renderFogGlassFrame,
     createWorker: () => new Worker(new URL('./fogGlassWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => new FogGlassAudioEngine(),
   },
@@ -727,7 +750,6 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
     defaultSoundOn: false,
     ariaLabel:
       'Channel 3: 3D ASCII cosmic cinema animation of a colossal boiling sun gripped by a titanic realistic hand, struggling with white-hot plasma bursting through the clenched fingers until extinguished into pitch-black darkness, before flickering defiantly back to life',
-    renderSync: renderSunCrushFrame,
     createWorker: () => new Worker(new URL('./sunCrushWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => new SunCrushAudioEngine(),
   },
@@ -739,7 +761,6 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
     defaultSoundOn: false,
     ariaLabel:
       'Channel 4: Real-time 3D Schwarzschild geodesic ASCII animation slowly dragging the viewer into a supermassive black hole past the glowing accretion disk and across the event horizon until trapped light collapses to a single point and everything becomes absolute zero',
-    renderSync: renderBlackHoleFrame,
     createWorker: () => new Worker(new URL('./blackHoleWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => new BlackHoleAudioEngine(),
   },
@@ -751,7 +772,6 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
     defaultSoundOn: false,
     ariaLabel:
       'Channel 5: Pure 7-bit ASCII first-person breathless descent beneath dark water looking up at the shrinking surface of air as your last bubbles escape, diaphragm spasms clench, and heartbeat-pulsing hypoxic tunnel vision closes through three blackouts until the heartbeat slows and fades into stillness and silence',
-    renderSync: renderBreathlessFrame,
     createWorker: () => new Worker(new URL('./breathlessWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => new BreathlessAudioEngine(),
   },
@@ -763,9 +783,30 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
     defaultSoundOn: false,
     ariaLabel:
       'Channel 6: Pure 7-bit ASCII continuous logarithmic zoom plunging from outside the Milky Way spiral galaxy through the Orion-Cygnus Spur, Solar System, Planet Earth, rainforest canopy and river, a sunlit botanical leaf and venation, leaf epidermis and open stoma, a plant cell with cellulose wall and chloroplasts, right-handed B-DNA, a molecular ring, a quantum electron probability cloud, the empty interior of the atom, and into a 12-nucleon Carbon-12 nucleus',
-    renderSync: renderScaleZoomFrame,
     createWorker: () => new Worker(new URL('./scaleZoomWorker.ts', import.meta.url), { type: 'module' }),
     createAudio: () => new ScaleZoomAudioEngine(),
+  },
+  7: {
+    id: 7,
+    totalFrames: AB_TOTAL_FRAMES,
+    baseFps: AB_BASE_FPS,
+    useFrameWeight: false,
+    defaultSoundOn: false,
+    ariaLabel:
+      'Channel 7: Pure 7-bit ASCII bioluminescent deep-sea abyss animation of a translucent 3D crown jellyfish pulsing in pitch-black ocean water with glowing electric-cyan radial canals, ruffled lavender oral arms, gossamer trailing tentacles, and startled bioluminescent plankton',
+    createWorker: () => new Worker(new URL('./abyssWorker.ts', import.meta.url), { type: 'module' }),
+    createAudio: () => new AbyssAudioEngine(),
+  },
+  8: {
+    id: 8,
+    totalFrames: AU_TOTAL_FRAMES,
+    baseFps: AU_BASE_FPS,
+    useFrameWeight: false,
+    defaultSoundOn: false,
+    ariaLabel:
+      'Channel 8: Pure 7-bit ASCII Aurora Borealis cinema over an Arctic fjord mountain silhouette and glassy glacial lake reflection, featuring three undulating hanging silk auroral curtains in emerald-teal, violet-magenta, and starlit indigo with a solitary shoreline cabin light',
+    createWorker: () => new Worker(new URL('./auroraWorker.ts', import.meta.url), { type: 'module' }),
+    createAudio: () => new AuroraAudioEngine(),
   },
 };
 
@@ -800,22 +841,18 @@ export default function App() {
   const tabHiddenRef = useRef(tabHidden);
   tabHiddenRef.current = tabHidden;
 
-  const cachesRef = useRef<Record<number, Array<AsciiFrame | undefined>>>(
-    (() => {
-      const ch1: Array<AsciiFrame | undefined> = new Array(TOTAL_FRAMES);
-      ch1[0] = getAsciiFrame(0, 'standard');
-      return {
-        1: ch1,
-        2: new Array(FG_TOTAL_FRAMES),
-        3: new Array(SC_TOTAL_FRAMES),
-        4: new Array(BH_TOTAL_FRAMES),
-        5: new Array(BR_TOTAL_FRAMES),
-        6: new Array(SZ_TOTAL_FRAMES),
-      };
-    })()
-  );
-  const cachedCountsRef = useRef<Record<number, number>>({ 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });
-  const cursorsRef = useRef<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });
+  const cachesRef = useRef<Record<number, Array<AsciiFrame | undefined>>>({
+    1: new Array(CH1_TOTAL_FRAMES),
+    2: new Array(FG_TOTAL_FRAMES),
+    3: new Array(SC_TOTAL_FRAMES),
+    4: new Array(BH_TOTAL_FRAMES),
+    5: new Array(BR_TOTAL_FRAMES),
+    6: new Array(SZ_TOTAL_FRAMES),
+    7: new Array(AB_TOTAL_FRAMES),
+    8: new Array(AU_TOTAL_FRAMES),
+  });
+  const cachedCountsRef = useRef<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0 });
+  const cursorsRef = useRef<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0 });
   const audioEnginesRef = useRef<Record<number, ChannelAudioAdapter | undefined>>({});
 
   const drawCurrentFrame = useCallback((channelId: number) => {
@@ -923,19 +960,35 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [soundEnabled, hasInteractedAudio]);
 
-  // Single active-channel worker pool: skips already-cached frames, renders ahead of cursor,
-  // and terminates itself immediately once 100% of the active channel's frames are cached!
+  // Single active-channel worker pool with bounded memory:
+  //   - Evicts inactive channels' frames (keeping frame 0 for instant zero-flash return) to cap RAM
+  //   - Renders ahead of cursor off-thread and terminates pool immediately once 100% cached
   useEffect(() => {
     const cfg = CHANNEL_CONFIGS[activeId];
     if (!cfg) return;
-    const cache = cachesRef.current[activeId];
 
-    // Ensure initial frame is immediately painted when entering a channel
-    if (!cache[0]) {
-      cache[0] = cfg.renderSync(0);
-      cachedCountsRef.current[activeId] += 1;
+    // Release cached frames of inactive channels (retaining frame 0 only) to keep browser RAM bounded
+    for (const ch of CHANNELS) {
+      if (ch.id === activeId) continue;
+      if (cachedCountsRef.current[ch.id] > 1) {
+        const oldCache = cachesRef.current[ch.id];
+        const frame0 = oldCache?.[0];
+        const fresh: Array<AsciiFrame | undefined> = new Array(CHANNEL_CONFIGS[ch.id].totalFrames);
+        if (frame0) {
+          fresh[0] = frame0;
+          cachedCountsRef.current[ch.id] = 1;
+        } else {
+          cachedCountsRef.current[ch.id] = 0;
+        }
+        cachesRef.current[ch.id] = fresh;
+      }
     }
-    drawCurrentFrame(activeId);
+
+    const cache = cachesRef.current[activeId];
+    if (cache[0]) {
+      drawCurrentFrame(activeId);
+      setTuningDip(false);
+    }
 
     if (tabHidden || typeof Worker === 'undefined') return;
     if (cachedCountsRef.current[activeId] >= cfg.totalFrames) return;
@@ -972,6 +1025,7 @@ export default function App() {
       };
       if (msg.index === cursorsRef.current[activeId]) {
         drawCurrentFrame(activeId);
+        setTuningDip(false);
       }
       // Free worker memory & threads the instant every frame of this channel is cached!
       if (cachedCountsRef.current[activeId] >= cfg.totalFrames) {
@@ -994,7 +1048,7 @@ export default function App() {
     }
 
     activeWorkersRef.current = pool;
-    for (let offset = 1; offset <= 4; offset++) {
+    for (let offset = 0; offset <= 4; offset++) {
       const idx = (startIndex + offset) % cfg.totalFrames;
       if (!cache[idx]) {
         pool[idx % pool.length]?.postMessage({ type: 'prioritize', index: idx });
@@ -1027,8 +1081,14 @@ export default function App() {
       elapsed += dt;
 
       const curIdx = cursorsRef.current[activeId] ?? 0;
-      const curFrame = cache[curIdx] ?? cache[0];
-      const weight = cfg.useFrameWeight && curFrame ? curFrame.weight : 1;
+      const curFrame = cache[curIdx];
+      // Wait for frame 0 to arrive before advancing so channel entry never skips frame 0 or flashes stale content
+      if (!curFrame) {
+        elapsed = 0;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      const weight = cfg.useFrameWeight ? curFrame.weight : 1;
       const frameDuration = (1000 / cfg.baseFps) * weight;
 
       if (elapsed >= frameDuration) {
@@ -1052,15 +1112,6 @@ export default function App() {
                 pool[target % pool.length]?.postMessage({ type: 'prioritize', index: target });
               }
             }
-          }
-        } else {
-          cache[nextIdx] = cfg.renderSync(nextIdx);
-          cachedCountsRef.current[activeId] += 1;
-          elapsed -= frameDuration;
-          cursorsRef.current[activeId] = nextIdx;
-          drawCurrentFrame(activeId);
-          if (soundEnabledRef.current && !tabHiddenRef.current) {
-            audioEnginesRef.current[activeId]?.triggerFrame(nextIdx);
           }
         }
       }
@@ -1204,10 +1255,13 @@ export default function App() {
         setActiveChannelIndex(nextIndex);
         setPendingChannelIndex(null);
 
-        const revealTimer = window.setTimeout(() => {
-          setTuningDip(false);
-        }, 28);
-        tuneTimersRef.current.push(revealTimer);
+        // Reveal after the brief black dip only if frame 0 is already cached; otherwise onMessage reveals the instant frame 0 paints
+        if (cachesRef.current[nextId]?.[0]) {
+          const revealTimer = window.setTimeout(() => {
+            setTuningDip(false);
+          }, 28);
+          tuneTimersRef.current.push(revealTimer);
+        }
       }, 88);
       tuneTimersRef.current.push(swapTimer);
     },
@@ -1259,62 +1313,64 @@ export default function App() {
         }`}
       />
 
-      <nav
-        aria-label="Channels"
-        onClick={(e) => e.stopPropagation()}
-        className="fixed top-4 left-4 sm:top-6 sm:left-6 z-20 inline-flex items-center gap-1 p-1 rounded-lg border border-white/[0.12] bg-[#040508]/65 backdrop-blur-sm opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300"
-      >
-        {CHANNELS.map((ch, idx) => {
-          const isActive = idx === (pendingChannelIndex ?? activeChannelIndex);
-          return (
-            <button
-              key={ch.id}
-              type="button"
-              onClick={() => selectChannel(idx)}
-              aria-pressed={isActive}
-              aria-label={ch.label}
-              title={`${ch.label} (${ch.id})`}
-              className={`inline-flex items-center justify-center min-w-[30px] sm:min-w-[34px] h-[30px] sm:h-[32px] px-2 rounded-md font-mono text-xs font-medium transition-colors duration-200 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400 cursor-pointer ${
-                isActive
-                  ? 'bg-white/[0.16] text-zinc-50 border border-white/[0.22]'
-                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] border border-transparent'
-              }`}
-            >
-              {ch.id}
-            </button>
-          );
-        })}
-      </nav>
-
-      {activeChannel.hasAudio && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleSound();
-          }}
-          aria-pressed={soundEnabled}
-          aria-label={soundEnabled ? 'Mute soundscape' : 'Enable soundscape'}
-          title="Toggle sound (M)"
-          className={`fixed top-4 right-4 sm:top-6 sm:right-6 z-20 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border backdrop-blur-sm text-xs font-medium transition-all duration-300 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 cursor-pointer ${
-            soundEnabled
-              ? 'border-amber-400/30 bg-[#040508]/55 text-amber-200/90 opacity-30 hover:opacity-100 focus-visible:opacity-100'
-              : 'border-white/[0.12] bg-[#040508]/65 text-zinc-300 opacity-75 hover:opacity-100 hover:text-zinc-100 focus-visible:opacity-100'
-          }`}
+      <header className="pointer-events-none fixed top-3 inset-x-3 sm:top-6 sm:inset-x-6 z-20 flex items-center justify-between gap-2">
+        <nav
+          aria-label="Channels"
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1 p-1 rounded-lg border border-white/[0.12] bg-[#040508]/65 backdrop-blur-sm opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300 min-w-0 overflow-x-auto"
         >
-          {soundEnabled ? (
-            <>
-              <Volume2 className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-              <span>Sound On</span>
-            </>
-          ) : (
-            <>
-              <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sound</span>
-            </>
-          )}
-        </button>
-      )}
+          {CHANNELS.map((ch, idx) => {
+            const isActive = idx === (pendingChannelIndex ?? activeChannelIndex);
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => selectChannel(idx)}
+                aria-pressed={isActive}
+                aria-label={ch.label}
+                title={`${ch.label} (${ch.id})`}
+                className={`inline-flex items-center justify-center min-w-[26px] sm:min-w-[34px] h-[28px] sm:h-[32px] px-1.5 sm:px-2 rounded-md font-mono text-xs font-medium transition-colors duration-200 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400 cursor-pointer ${
+                  isActive
+                    ? 'bg-white/[0.16] text-zinc-50 border border-white/[0.22]'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] border border-transparent'
+                }`}
+              >
+                {ch.id}
+              </button>
+            );
+          })}
+        </nav>
+
+        {activeChannel.hasAudio && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSound();
+            }}
+            aria-pressed={soundEnabled}
+            aria-label={soundEnabled ? 'Mute soundscape' : 'Enable soundscape'}
+            title="Toggle sound (M)"
+            className={`pointer-events-auto inline-flex items-center justify-center gap-1.5 h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border backdrop-blur-sm text-xs font-medium transition-all duration-300 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 cursor-pointer ${
+              soundEnabled
+                ? 'border-amber-400/30 bg-[#040508]/55 text-amber-200/90 opacity-30 hover:opacity-100 focus-visible:opacity-100'
+                : 'border-white/[0.12] bg-[#040508]/65 text-zinc-300 opacity-75 hover:opacity-100 hover:text-zinc-100 focus-visible:opacity-100'
+            }`}
+          >
+            {soundEnabled ? (
+              <>
+                <Volume2 className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span className="hidden sm:inline">Sound On</span>
+              </>
+            ) : (
+              <>
+                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Sound</span>
+              </>
+            )}
+          </button>
+        )}
+      </header>
 
       <p
         aria-hidden={!showSoundInvite}

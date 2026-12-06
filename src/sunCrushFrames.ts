@@ -749,7 +749,9 @@ function sampleSolarAndStruggleFX(
   if (state.plasmaBurst > 0.02 && !handInFront && distCenter < 7.8) {
     const ang = Math.atan2(cy, cx);
     // Rays grazing right beside a finger edge catch blinding pressurized white-hot plasma blowouts!
-    const gapBoost = minFingerGap < 0.95 ? 1.0 + 2.35 * Math.exp(-minFingerGap * 3.4) : 0.82;
+    const gapBoost = minFingerGap < 0.90 ? 1.0 + 3.25 * Math.exp(-minFingerGap * 4.2) : 0.74;
+    const gapSeep =
+      minFingerGap < 0.42 ? Math.exp(-minFingerGap * 8.5) * Math.exp(-distCenter * 0.48) * 1.45 : 0;
 
     // Layer A: Razor-sharp radial plasma lances blasting straight out through the clenched finger gaps
     const sA = Math.max(0, Math.sin(ang * 7.0 + 0.4 + Math.sin(state.u * 46.0) * 0.22));
@@ -765,22 +767,23 @@ function sampleSolarAndStruggleFX(
     const curlAng = ang + distCenter * 0.16 * Math.sin(ang * 3.0 + state.u * 26.0);
     const sC = Math.max(0, Math.sin(curlAng * 5.0 - 1.2 + state.u * 14.0));
     const sC2 = sC * sC;
-    const flareWhip = sC2 * sC2 * sC2 * 1.45;
+    const flareWhip = sC2 * sC2 * sC2 * 1.60;
 
-    const radialReach = Math.exp(-Math.max(0, distCenter - 0.55) * 0.36);
-    const longSpearReach = Math.exp(-Math.max(0, distCenter - 0.65) * 0.27);
-    const coreSeep = Math.exp(-distCenter * 0.80) * 1.05;
+    const radialReach = Math.exp(-Math.max(0, distCenter - 0.55) * 0.35);
+    const longSpearReach = Math.exp(-Math.max(0, distCenter - 0.65) * 0.26);
+    const coreSeep = Math.exp(-distCenter * 0.78) * 1.10;
 
     const jetPower =
       state.plasmaBurst *
-      ((jetWaveA * 1.95 + flareWhip) * radialReach + jetWaveB * 1.75 * longSpearReach + coreSeep) *
-      gapBoost;
+      (((jetWaveA * 2.15 + flareWhip) * radialReach + jetWaveB * 1.90 * longSpearReach + coreSeep) *
+        gapBoost +
+        gapSeep);
 
     if (jetPower > 0.02) {
-      const whiteCore = clamp(jetPower * 0.88, 0, 1);
-      r += jetPower * 1.48;
-      g += jetPower * mix(0.86, 1.38, whiteCore);
-      b += jetPower * mix(0.42, 1.32, whiteCore);
+      const whiteCore = clamp(jetPower * 0.92, 0, 1);
+      r += jetPower * 1.54;
+      g += jetPower * mix(0.88, 1.44, whiteCore);
+      b += jetPower * mix(0.42, 1.38, whiteCore);
       effectLum += jetPower;
     }
   }
@@ -1045,24 +1048,26 @@ export function renderSunCrushFrame(frameIndex: number): AsciiFrame {
           const nh2 = ndoth * ndoth;
           const nh4 = nh2 * nh2;
           const nh8 = nh4 * nh4;
-          const spec = nh8 * nh8 * nh8 * 0.65 * shadow * atten * lightPower;
+          const spec = nh8 * nh8 * nh8 * 0.85 * shadow * atten * lightPower;
 
-          const diff = (ndotl * 0.92 + wrapLight * 0.08) * shadow * atten * lightPower;
-          const rim = fresnel * (0.28 + 1.55 * wrapLight + state.plasmaBurst * 1.15) * shadow * atten * lightPower;
+          // Heavy charred-obsidian basalt albedo: dark brooding mass with searing solar Fresnel rim
+          const diff = (ndotl * 0.28 + wrapLight * 0.04) * shadow * atten * lightPower;
+          const rim =
+            fresnel * (0.42 + 2.35 * wrapLight + state.plasmaBurst * 1.85) * shadow * atten * lightPower;
 
-          const dr = diff + rim * 1.15;
-          sunR = dr * handLr + spec * 1.22;
-          sunG = dr * handLg + spec * handSpecG;
-          sunB = dr * handLb + spec * handSpecB;
+          sunR = diff * handLr * 0.88 + rim * handLr * 1.24 + spec * 1.32;
+          sunG = diff * handLg * 0.62 + rim * (handLg * 1.12 + 0.10) + spec * handSpecG;
+          sunB = diff * handLb * 0.42 + rim * (handLb * 1.10 + 0.06) + spec * handSpecB;
         }
 
         const moonKey = Math.max(0, nx * -0.45 + ny * 0.72 + nz * 0.52);
-        const starRim = (0.042 + 0.22 * fresnel * (0.4 + 0.6 * moonKey) + 0.08 * moonKey) * ao * rimFade;
+        const starRim =
+          (0.022 + 0.145 * fresnel * (0.4 + 0.6 * moonKey) + 0.045 * moonKey) * ao * rimFade;
 
-        const grain = 0.90 + 0.20 * noise3(hx * 3.0, hy * 3.0, hz * 3.0);
-        cr = (starRim * 0.64 + sunR * ao) * grain;
-        cg = (starRim * 0.74 + sunG * ao) * grain;
-        cb = (starRim * 1.02 + sunB * ao) * grain;
+        const grain = 0.88 + 0.24 * noise3(hx * 3.4, hy * 3.4, hz * 3.4);
+        cr = (starRim * 0.56 + sunR * ao) * grain;
+        cg = (starRim * 0.68 + sunG * ao) * grain;
+        cb = (starRim * 1.04 + sunB * ao) * grain;
       } else if (tSun < 1e8) {
         mat = 1;
         const sxHit = camX + dx * tSun;

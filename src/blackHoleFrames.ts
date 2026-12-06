@@ -169,10 +169,18 @@ function sampleAccretionDisk(
     cb = 0.48 + 0.49 * t;
   }
 
-  if (towardCam > 0.22 && temp > 0.82) {
-    const blueShift = (towardCam - 0.22) * 0.20;
-    cb = Math.min(1.0, cb + blueShift);
-    cg = Math.min(1.0, cg + blueShift * 0.42);
+  // Physical relativistic Doppler color shift: approaching plasma shifts cooler ice-white/sapphire;
+  // receding plasma shifts deeper molten amber-crimson.
+  if (towardCam > 0.02) {
+    const blueT = Math.min(1, towardCam * 1.25) * (0.35 + 0.65 * Math.min(1, temp));
+    cb = Math.min(1.0, cb + blueT * 0.34);
+    cg = Math.min(1.0, cg + blueT * 0.14);
+    cr = Math.max(0.76, cr - blueT * 0.08);
+  } else if (towardCam < -0.02) {
+    const redT = Math.min(1, -towardCam * 1.25);
+    cg *= 1 - redT * 0.24;
+    cb *= 1 - redT * 0.48;
+    cr = Math.min(1.0, cr * (1 + redT * 0.05));
   }
 
   out.r = cr * intensity;
@@ -248,24 +256,10 @@ interface RayResult {
   swallowed: boolean;
   photonGlow: number;
   diskHit: boolean;
-  jetGlow: number;
 }
 
 const _diskSample: DiskSample = { r: 0, g: 0, b: 0, alpha: 0, lum: 0 };
 const _starTmp = new Float32Array(3);
-
-/**
- * Brief early relativistic polar synchrotron shimmer during distant approach,
- * subsiding cleanly as the viewer plunges past the accretion disk toward the horizon.
- */
-function getJetState(uLoop: number): { power: number; reach: number; surge: number } {
-  const rise = smoothstep(0.05, 0.16, uLoop);
-  const fall = 1 - smoothstep(0.30, 0.44, uLoop);
-  const power = rise * fall * 0.82;
-  const reach = 1.6 + 11.5 * smoothstep(0.06, 0.22, uLoop);
-  const surge = Math.exp(-Math.pow((uLoop - 0.18) / 0.06, 2)) * 0.75;
-  return { power, reach, surge };
-}
 
 /**
  * Integrates a 3D Schwarzschild null geodesic from the camera using exact GR acceleration:
@@ -281,9 +275,6 @@ function traceBlackHoleRay(
   dirY: number,
   dirZ: number,
   uLoop: number,
-  jetPower: number,
-  jetReach: number,
-  jetSurge: number,
   out: RayResult
 ): void {
   let px = camX;
@@ -302,7 +293,6 @@ function traceBlackHoleRay(
   let accR = 0;
   let accG = 0;
   let accB = 0;
-  let jetLumAcc = 0;
   let transmittance = 1.0;
   let minR = 1e9;
   let swallowed = false;
@@ -347,59 +337,11 @@ function traceBlackHoleRay(
         sampleAccretionDisk(cx, cz, cr, hvx / vLen, hvz / vLen, uLoop, _diskSample);
         if (_diskSample.alpha > 0.002) {
           diskHit = true;
-          const boost = 1 + jetSurge * 0.20 * Math.exp(-Math.max(0, cr - DISK_INNER) * 0.65);
-          accR += _diskSample.r * boost * transmittance;
-          accG += _diskSample.g * boost * transmittance;
-          accB += _diskSample.b * (boost + jetSurge * 0.09) * transmittance;
+          accR += _diskSample.r * transmittance;
+          accG += _diskSample.g * transmittance;
+          accB += _diskSample.b * transmittance;
           transmittance *= 1 - _diskSample.alpha * 0.88;
           if (transmittance < 0.03) break;
-        }
-      }
-    }
-
-    // Relativistic Blandford-Znajek Polar Jets (active during distant pull)
-    if (jetPower > 0.005) {
-      const absY = Math.abs(ny);
-      if (absY > 1.24 && absY < jetReach) {
-        const rho2 = nx * nx + nz * nz;
-        const yOff = absY - 1.24;
-        const nozzleR = 0.17 + 0.056 * Math.pow(yOff, 1.12);
-        const outerSheathR = nozzleR * 2.55;
-
-        if (rho2 < outerSheathR * outerSheathR) {
-          const rho = Math.sqrt(rho2);
-          const baseFade = smoothstep(1.24, 1.95, absY);
-          const tipFade = 1 - smoothstep(jetReach - 1.85, jetReach, absY);
-          const axialAtten = Math.exp(-yOff * 0.095);
-
-          const core = Math.exp(-(rho * rho) / (nozzleR * nozzleR * 0.42));
-          const sheath = Math.exp(-(rho * rho) / (nozzleR * nozzleR * 2.15));
-
-          const phiJet = Math.atan2(nz, nx);
-          const flowPhase = absY * 1.45 - uLoop * 36.0;
-          const helixA = 0.5 + 0.5 * Math.sin(phiJet * 2.0 - absY * 1.65 + uLoop * 24.0);
-          const helixB = 0.5 + 0.5 * Math.cos(phiJet * 1.0 + absY * 2.30 - uLoop * 18.0);
-          const knots = 0.66 + 0.34 * Math.sin(flowPhase) * (0.6 + 0.4 * Math.cos(absY * 0.72 - uLoop * 16.0));
-
-          const density =
-            jetPower *
-            baseFade *
-            tipFade *
-            axialAtten *
-            (core * (1.28 + 0.42 * knots + jetSurge * 0.45) + sheath * (0.28 + 0.42 * helixA * helixB) * knots);
-
-          if (density > 0.002) {
-            const stepEmit = density * dt * 0.92 * transmittance;
-            const coreMix = Math.min(1, core * 1.35 + jetSurge * 0.25);
-            const jr = 0.18 + 0.80 * coreMix;
-            const jg = 0.52 + 0.46 * coreMix;
-            const jb = 1.0;
-
-            accR += stepEmit * jr;
-            accG += stepEmit * jg;
-            accB += stepEmit * jb;
-            jetLumAcc += stepEmit;
-          }
         }
       }
     }
@@ -432,16 +374,20 @@ function traceBlackHoleRay(
     pz = nz;
   }
 
-  // Razor-thin incandescent photon ring hugging the entire circular event horizon shadow
+  // Razor-thin incandescent Einstein photon ring hugging the circular event horizon shadow
   let photonGlow = 0;
   if (!swallowed && minR < 2.2) {
     const distFromPhoton = Math.max(0, minR - PHOTON_SPHERE_R);
-    photonGlow = Math.exp(-distFromPhoton * 13.5) * (1.85 + jetSurge * 0.45);
-    const asym = Math.max(0.72, 1.0 - dirX * 0.55);
-    const pg = photonGlow * asym * (0.40 + 0.60 * transmittance);
-    accR += pg * (1.24 - jetPower * 0.08);
-    accG += pg * (0.94 + jetPower * 0.04);
-    accB += pg * (0.64 + jetPower * 0.32);
+    const softRing = Math.exp(-distFromPhoton * 13.5) * 1.45;
+    const razorRing = Math.exp(-distFromPhoton * 28.0) * 1.25;
+    photonGlow = softRing + razorRing;
+    const asym = Math.max(0.70, 1.0 - dirX * 0.58);
+    const pg = photonGlow * asym * (0.42 + 0.58 * transmittance);
+    const blueRing = Math.max(0, -dirX) * 0.22;
+    const redRing = Math.max(0, dirX) * 0.18;
+    accR += pg * (1.24 - blueRing * 0.18 + redRing * 0.10);
+    accG += pg * (0.94 + blueRing * 0.14 - redRing * 0.16);
+    accB += pg * (0.64 + blueRing * 0.46 - redRing * 0.26);
   }
 
   // Deflected background stars (only for rays that escaped the event horizon)
@@ -460,7 +406,6 @@ function traceBlackHoleRay(
   out.swallowed = swallowed;
   out.photonGlow = photonGlow;
   out.diskHit = diskHit;
-  out.jetGlow = jetLumAcc;
 }
 
 // Filmic ACES tone mapping so incandescent cores stay crisp ivory without neon clipping
@@ -683,10 +628,6 @@ export function renderBlackHoleFrame(frameIndex: number): AsciiFrame {
   const tremorX = tremorAmt * Math.sin(idx * 1.93);
   const tremorY = tremorAmt * Math.cos(idx * 2.47);
 
-  const { power: jetPower, reach: jetReach, surge: jetSurge } = isRebirth
-    ? { power: 0, reach: 1.5, surge: 0 }
-    : getJetState(uLoop);
-
   const cosEl = Math.cos(camElev);
   const camX = camDist * cosEl * Math.sin(camAz);
   const camY = camDist * Math.sin(camElev);
@@ -743,7 +684,6 @@ export function renderBlackHoleFrame(frameIndex: number): AsciiFrame {
     swallowed: false,
     photonGlow: 0,
     diskHit: false,
-    jetGlow: 0,
   };
 
   // Pass 1: Trace primary Schwarzschild null geodesics per ASCII cell
@@ -764,7 +704,7 @@ export function renderBlackHoleFrame(frameIndex: number): AsciiFrame {
       dy /= dLen;
       dz /= dLen;
 
-      traceBlackHoleRay(camX, camY, camZ, dx, dy, dz, uLoop, jetPower, jetReach, jetSurge, rayRes);
+      traceBlackHoleRay(camX, camY, camZ, dx, dy, dz, uLoop, rayRes);
 
       let rr = rayRes.r;
       let gg = rayRes.g;
@@ -788,8 +728,7 @@ export function renderBlackHoleFrame(frameIndex: number): AsciiFrame {
       flagBuf[cellIdx] =
         (rayRes.swallowed ? 1 : 0) |
         (rayRes.diskHit ? 2 : 0) |
-        (rayRes.photonGlow > 0.28 ? 4 : 0) |
-        (rayRes.jetGlow > 0.025 ? 8 : 0);
+        (rayRes.photonGlow > 0.28 ? 4 : 0);
     }
   }
 
@@ -840,7 +779,7 @@ export function renderBlackHoleFrame(frameIndex: number): AsciiFrame {
           dy /= dLen;
           dz /= dLen;
 
-          traceBlackHoleRay(camX, camY, camZ, dx, dy, dz, uLoop, jetPower, jetReach, jetSurge, rayRes);
+          traceBlackHoleRay(camX, camY, camZ, dx, dy, dz, uLoop, rayRes);
           sumR += rayRes.r;
           sumG += rayRes.g;
           sumB += rayRes.b;
@@ -892,10 +831,9 @@ export function renderBlackHoleFrame(frameIndex: number): AsciiFrame {
 
       const flags = flagBuf[i];
       const isDiskOrRing = (flags & 6) !== 0;
-      const isJet = (flags & 8) !== 0;
 
       let code: number;
-      if ((isDiskOrRing || isJet) && hasTop && hasBot && col > 0 && col < cols - 1) {
+      if (isDiskOrRing && hasTop && hasBot && col > 0 && col < cols - 1) {
         const gx = lumBuf[i + 1] - lumBuf[i - 1];
         const gy = (lumBuf[i + cols] - lumBuf[i - cols]) / CELL_ASPECT;
         const gMag = Math.sqrt(gx * gx + gy * gy);

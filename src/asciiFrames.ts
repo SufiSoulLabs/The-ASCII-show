@@ -939,7 +939,6 @@ function buildHumanRig(pose: HumanPose): HumanRig {
 let outMat = MAT_WATER;
 let outLocalX = 0;
 let outLocalY = 0;
-let outLocalZ = 0;
 let outStubble = 0;
 
 /** Zero-allocation 3D SDF for the impeccably tailored Savile Row gentleman in a brushed-felt fedora */
@@ -1043,79 +1042,81 @@ function evalHumanSdf(wx: number, py: number, wz: number, rig: HumanRig, compute
     const hcy = rig.headC.y;
     const hcz = rig.headC.z;
 
-    const cranium = sdEllipsoid(hx, hy, hz, hcx, hcy - 0.016, hcz - 0.008, 0.075, 0.090, 0.089);
-    const cheekbones = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.015, hcz + 0.024, 0.078, 0.032, 0.078);
-    const jaw = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.056, hcz + 0.019, 0.051, 0.052, 0.068);
-    const chin = sdSphere(hx, hy, hz, hcx, hcy + 0.089, hcz + 0.055, 0.022);
-    head = smin(smin(cranium, cheekbones, 0.018), smin(jaw, chin, 0.015), 0.015);
+    const cranium = sdEllipsoid(hx, hy, hz, hcx, hcy - 0.018, hcz - 0.008, 0.075, 0.091, 0.089);
+    // Sharp protruding zygomatic arches (cheekbones) framing a narrower skeletal mandible
+    const cheekbones = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.016, hcz + 0.028, 0.084, 0.025, 0.080);
+    const jaw = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.058, hcz + 0.020, 0.044, 0.050, 0.066);
+    const chin = sdSphere(hx, hy, hz, hcx, hcy + 0.091, hcz + 0.056, 0.019);
+    head = smin(smin(cranium, cheekbones, 0.013), smin(jaw, chin, 0.012), 0.013);
 
     if (m > 0.42) {
-      // Deeper gaunt buccal/sub-zygomatic cheek hollows + subtle sunken temples for a slightly skullish silhouette
-      const lHollow = sdEllipsoid(hx, hy, hz, hcx - 0.050, hcy + 0.044, hcz + 0.067, 0.025, 0.028, 0.026);
-      const rHollow = sdEllipsoid(hx, hy, hz, hcx + 0.050, hcy + 0.044, hcz + 0.067, 0.025, 0.028, 0.026);
-      const lTemple = sdEllipsoid(hx, hy, hz, hcx - 0.066, hcy - 0.014, hcz + 0.040, 0.016, 0.022, 0.020);
-      const rTemple = sdEllipsoid(hx, hy, hz, hcx + 0.066, hcy - 0.014, hcz + 0.040, 0.016, 0.022, 0.020);
-      head = smax(head, -lHollow, 0.008);
-      head = smax(head, -rHollow, 0.008);
-      head = smax(head, -lTemple, 0.009);
-      head = smax(head, -rTemple, 0.009);
+      // Deeply carved sub-zygomatic cheek hollows & gaunt sunken temples exposing skull structure
+      const lHollow = sdEllipsoid(hx, hy, hz, hcx - 0.048, hcy + 0.046, hcz + 0.065, 0.031, 0.033, 0.033);
+      const rHollow = sdEllipsoid(hx, hy, hz, hcx + 0.048, hcy + 0.046, hcz + 0.065, 0.031, 0.033, 0.033);
+      const lTemple = sdEllipsoid(hx, hy, hz, hcx - 0.064, hcy - 0.016, hcz + 0.042, 0.020, 0.026, 0.025);
+      const rTemple = sdEllipsoid(hx, hy, hz, hcx + 0.064, hcy - 0.016, hcz + 0.042, 0.020, 0.026, 0.025);
+      head = smax(head, -lHollow, 0.006);
+      head = smax(head, -rHollow, 0.006);
+      head = smax(head, -lTemple, 0.007);
+      head = smax(head, -rTemple, 0.007);
 
-      // Sharp bony supraorbital brow ridge casting deep dark shadow into the eye sockets
+      // Sharp bony supraorbital brow ridge overhanging cavernous dark eye sockets
       const brow = sdTaperedCapsule(
         hx, hy, hz,
-        hcx - 0.048, hcy - 0.015, hcz + 0.079,
-        hcx + 0.048, hcy - 0.015, hcz + 0.079,
-        0.0148, 0.0148
+        hcx - 0.052, hcy - 0.017, hcz + 0.081,
+        hcx + 0.052, hcy - 0.017, hcz + 0.081,
+        0.0155, 0.0155
       );
-      head = smin(head, brow, 0.008);
+      head = smin(head, brow, 0.006);
 
-      // Deeper, wider sunken orbital sockets catching dark skull-like chiaroscuro shadows
-      const lOrb = sdEllipsoid(hx, hy, hz, hcx - 0.028, hcy + 0.003, hcz + 0.088, 0.0235, 0.0185, 0.029);
-      const rOrb = sdEllipsoid(hx, hy, hz, hcx + 0.028, hcy + 0.003, hcz + 0.088, 0.0235, 0.0185, 0.029);
-      head = smax(head, -lOrb, 0.005);
-      head = smax(head, -rOrb, 0.005);
+      // Cavernous, wide skull-like orbital sockets carved deep into the face
+      const lOrb = sdEllipsoid(hx, hy, hz, hcx - 0.029, hcy + 0.004, hcz + 0.087, 0.0275, 0.0235, 0.036);
+      const rOrb = sdEllipsoid(hx, hy, hz, hcx + 0.029, hcy + 0.004, hcz + 0.087, 0.0275, 0.0235, 0.036);
+      head = smax(head, -lOrb, 0.004);
+      head = smax(head, -rOrb, 0.004);
 
-      const lEye = sdSphere(hx, hy, hz, hcx - 0.028, hcy + 0.003, hcz + 0.065, 0.0132);
-      const rEye = sdSphere(hx, hy, hz, hcx + 0.028, hcy + 0.003, hcz + 0.065, 0.0132);
+      // Deeply recessed eyes gleaming dimly from inside the dark skeletal sockets
+      const lEye = sdSphere(hx, hy, hz, hcx - 0.029, hcy + 0.004, hcz + 0.057, 0.0124);
+      const rEye = sdSphere(hx, hy, hz, hcx + 0.029, hcy + 0.004, hcz + 0.057, 0.0124);
       eyeWhiteDist = lEye < rEye ? lEye : rEye;
 
       if (rig.blink < 0.65) {
-        const gazeOffX = rig.eyeGazeX * 0.0064;
-        const gazeOffY = rig.eyeGazeY * 0.0050;
-        const lIris = sdSphere(hx, hy, hz, hcx - 0.027 + gazeOffX, hcy + 0.003 + gazeOffY, hcz + 0.0745, 0.0076);
-        const rIris = sdSphere(hx, hy, hz, hcx + 0.027 + gazeOffX, hcy + 0.003 + gazeOffY, hcz + 0.0745, 0.0076);
+        const gazeOffX = rig.eyeGazeX * 0.0058;
+        const gazeOffY = rig.eyeGazeY * 0.0045;
+        const lIris = sdSphere(hx, hy, hz, hcx - 0.028 + gazeOffX, hcy + 0.004 + gazeOffY, hcz + 0.0665, 0.0072);
+        const rIris = sdSphere(hx, hy, hz, hcx + 0.028 + gazeOffX, hcy + 0.004 + gazeOffY, hcz + 0.0665, 0.0072);
         irisDist = lIris < rIris ? lIris : rIris;
       }
 
-      const lidDrop = lerp(-0.008, 0.007, rig.blink);
-      const lLid = sdEllipsoid(hx, hy, hz, hcx - 0.028, hcy + lidDrop, hcz + 0.074, 0.0185, 0.0095 + rig.blink * 0.007, 0.014);
-      const rLid = sdEllipsoid(hx, hy, hz, hcx + 0.028, hcy + lidDrop, hcz + 0.074, 0.0185, 0.0095 + rig.blink * 0.007, 0.014);
+      const lidDrop = lerp(-0.010, 0.006, rig.blink);
+      const lLid = sdEllipsoid(hx, hy, hz, hcx - 0.029, hcy + lidDrop, hcz + 0.067, 0.0175, 0.0080 + rig.blink * 0.007, 0.012);
+      const rLid = sdEllipsoid(hx, hy, hz, hcx + 0.029, hcy + lidDrop, hcz + 0.067, 0.0175, 0.0080 + rig.blink * 0.007, 0.012);
       head = smin(head, lLid < rLid ? lLid : rLid, 0.004);
 
-      // Narrower bony nasal bridge & subtle piriform shadow beneath a sharp nose tip
+      // Narrow bony nasal bridge over a hollowed, shadowed piriform nasal cavity
       const noseBridge = sdTaperedCapsule(
         hx, hy, hz,
-        hcx, hcy - 0.009, hcz + 0.076,
-        hcx, hcy + 0.029, hcz + 0.097,
-        0.0076, 0.0096
+        hcx, hcy - 0.010, hcz + 0.078,
+        hcx, hcy + 0.024, hcz + 0.095,
+        0.0068, 0.0076
       );
-      const noseTip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.030, hcz + 0.094, 0.0115, 0.0088, 0.0108);
-      const noseWing = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.034, hcz + 0.086, 0.0165, 0.0072, 0.0085);
-      head = smin(head, smin(smin(noseBridge, noseTip, 0.005), noseWing, 0.005), 0.006);
-      const nasalHollow = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.039, hcz + 0.090, 0.0115, 0.0075, 0.011);
-      head = smax(head, -nasalHollow, 0.004);
+      const noseTip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.025, hcz + 0.090, 0.0085, 0.0068, 0.0085);
+      head = smin(head, smin(noseBridge, noseTip, 0.004), 0.005);
+      const nasalHollow = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.034, hcz + 0.088, 0.0145, 0.0135, 0.018);
+      head = smax(head, -nasalHollow, 0.003);
 
-      // Thin, taut, gaunt mouth line echoing subtle skeletal jaw tension
-      const upperLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.056, hcz + 0.079, 0.025, 0.0054, 0.011);
-      const lowerLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.062, hcz + 0.077, 0.022, 0.0062, 0.011);
-      lipDist = smin(upperLip, lowerLip, 0.003);
+      // Taut, sunken skeletal mouth & faint maxillary ridge tension around the cigarette
+      const upperLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.056, hcz + 0.077, 0.027, 0.0042, 0.009);
+      const lowerLip = sdEllipsoid(hx, hy, hz, hcx, hcy + 0.062, hcz + 0.075, 0.024, 0.0048, 0.009);
+      lipDist = smin(upperLip, lowerLip, 0.0025);
+      const toothRidge = Math.sin((hx - hcx) * 520) * 0.0011;
       const smileLine = sdTaperedCapsule(
         hx, hy, hz,
-        hcx - 0.026, hcy + 0.059, hcz + 0.089,
-        hcx + 0.027, hcy + 0.057, hcz + 0.088,
-        0.0034, 0.0034
+        hcx - 0.029, hcy + 0.059, hcz + 0.086,
+        hcx + 0.030, hcy + 0.057, hcz + 0.085,
+        0.0044 + toothRidge, 0.0044 + toothRidge
       );
-      lipDist = smax(lipDist, -smileLine, 0.0025);
+      lipDist = smax(lipDist, -smileLine, 0.002);
 
       const lBrowHair = sdTaperedCapsule(hx, hy, hz, hcx - 0.045, hcy - 0.014, hcz + 0.082, hcx - 0.010, hcy - 0.016, hcz + 0.084, 0.0056, 0.0062);
       const rBrowHair = sdTaperedCapsule(hx, hy, hz, hcx + 0.010, hcy - 0.016, hcz + 0.084, hcx + 0.045, hcy - 0.014, hcz + 0.082, 0.0062, 0.0056);
@@ -1543,7 +1544,6 @@ function evalHumanSdf(wx: number, py: number, wz: number, rig: HumanRig, compute
   if (computeMat) {
     outLocalX = px;
     outLocalY = py;
-    outLocalZ = pz;
     outStubble = headStubble;
     if (m <= 0.35) {
       outMat = MAT_WATER;
@@ -1668,10 +1668,6 @@ const QUAD_GLYPH_BOLD = [
   35, // 1111 full
 ];
 
-// Sub-cell 2x2 sample offsets (TL, TR, BL, BR)
-const SUB_OFF_X = [-0.25, 0.25, -0.25, 0.25];
-const SUB_OFF_Y = [-0.25, -0.25, 0.25, 0.25];
-
 /** Fast slab ray-AABB intersection returning [tEnter, tExit] or -1 if missed */
 let aabbEnter = 0;
 let aabbExit = 0;
@@ -1718,8 +1714,22 @@ function intersectRayBox(
   return true;
 }
 
+function stormNoise2(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, 41);
+  const b = hash2(ix + 1, iy, 41);
+  const c = hash2(ix, iy + 1, 41);
+  const d = hash2(ix + 1, iy + 1, 41);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+}
+
 /**
- * Film-noir midnight atmosphere: distant rain-veiled streetlamp halo, drifting moonlit mist,
+ * Film-noir midnight atmosphere: distant rain-veiled streetlamp halo, brooding lightning-tinged storm clouds,
  * volumetric diagonal streetlamp rain-beam sparkle, passing-car headlight sweep & receding horizon.
  */
 function drawNoirBackdrop(buf: FrameBuffer, frameIndex: number, headlightU = -1) {
@@ -1747,51 +1757,148 @@ function drawNoirBackdrop(buf: FrameBuffer, frameIndex: number, headlightU = -1)
       if (d2 < 1.0) {
         const glow = Math.pow(1.0 - d2, 2.8);
         const bayer = BAYER4[bayerRow + (col & 3)];
-        if (glow > 0.48 + bayer * 0.28) {
-          const code = glow > 0.88 ? 58 : 46;
-          const inten = 16 + glow * 22;
-          setCell(buf, col, row, code, inten * 0.84, inten * 0.94, inten * 1.16);
+        if (glow > 0.56 + bayer * 0.28) {
+          const code = glow > 0.90 ? 58 : 46;
+          const inten = 12 + glow * 16;
+          setCell(buf, col, row, code, inten * 0.80, inten * 0.92, inten * 1.18);
         }
       }
     }
   }
 
-  // 2. Moonlit cloud canopy floating gracefully across upper sky rows
-  const drift = Math.sin(tFrame * 0.045) * 0.08;
-  const maxCloudRow = Math.round(11 * SCALE_Y);
-  const marginCol = Math.round(4 * SCALE_X);
+  // 2. Brooding, dark multi-layered storm cloud banks tinged with internal sheet lightning
+  const maxCloudRow = Math.min(horizonRow - 1, Math.round(30 * SCALE_Y));
+  const driftFar = Math.sin(tFrame * 0.022) * 0.09;
+  const driftNear = Math.sin(tFrame * 0.036 + 0.8) * 0.14;
+
+  // Three localized internal sheet-lightning pockets flickering organically inside the thunderheads
+  const flashPulse = (centerF: number, strength: number): number => {
+    const d1 = frameIndex - centerF;
+    const d2 = frameIndex - (centerF + 5);
+    const d3 = frameIndex - (centerF + 9);
+    return (
+      (Math.exp(-(d1 * d1) / 3.4) +
+        0.72 * Math.exp(-(d2 * d2) / 5.2) +
+        0.34 * Math.exp(-(d3 * d3) / 7.5)) *
+      strength
+    );
+  };
+
+  // Persistent brooding electric charge + intermittent double-flicker sheet lightning bursts
+  const bolts = [
+    { x: -0.78, y: 0.14, rx: 0.54, ry: 0.17, glow: 0.20 + flashPulse(60, 0.98) },
+    { x: 0.72, y: 0.12, rx: 0.58, ry: 0.18, glow: 0.18 + flashPulse(162, 1.05) },
+    { x: -0.14, y: 0.08, rx: 0.46, ry: 0.14, glow: 0.14 + flashPulse(232, 0.86) },
+  ];
+
+  // Layered dark storm cloud banks: distinct billowing thunderheads + ragged low rain scud (separated by dark sky rifts)
+  const banks = [
+    // Far-left brooding anvil bank
+    { x: -1.16 + driftFar, y: 0.11, rx: 0.42, ry: 0.125, dark: 1.15 },
+    { x: -0.78 + driftNear, y: 0.22, rx: 0.34, ry: 0.095, dark: 1.24 },
+    // High left-center towering storm billow
+    { x: -0.44 + driftFar, y: 0.07, rx: 0.29, ry: 0.095, dark: 1.12 },
+    // High center-upper broken thunderhead (leaves dark dramatic sky rift above fedora)
+    { x: 0.06 + driftFar * 0.8, y: 0.05, rx: 0.26, ry: 0.072, dark: 1.18 },
+    // Mid-right rolling storm swell & lower scud behind streetlamp
+    { x: 0.50 + driftFar, y: 0.09, rx: 0.33, ry: 0.105, dark: 1.12 },
+    { x: 0.92 + driftNear, y: 0.17, rx: 0.38, ry: 0.115, dark: 1.22 },
+    // Far-right heavy cumulonimbus wall
+    { x: 1.28 + driftFar, y: 0.26, rx: 0.34, ry: 0.105, dark: 1.28 },
+    // Ragged lower rain-bearing scud wisps drifting above the rooflines
+    { x: -0.26 + driftNear * 1.1, y: 0.19, rx: 0.21, ry: 0.058, dark: 1.22 },
+    { x: 0.34 + driftNear * 0.9, y: 0.23, rx: 0.23, ry: 0.062, dark: 1.25 },
+  ];
+
   for (let row = 0; row <= maxCloudRow; row++) {
     const wy = rowToWorldZ0(row);
-    for (let col = marginCol; col < GRID_COLS - marginCol; col++) {
-      const wx = colToWorldZ0(col) - drift;
-      const p1 = Math.hypot((wx + 0.42) / 0.36, (wy - 0.090) / 0.082);
-      const p2 = Math.hypot((wx - 0.0) / 0.44, (wy - 0.072) / 0.095);
-      const p3 = Math.hypot((wx - 0.40) / 0.35, (wy - 0.092) / 0.080);
-      const p4 = Math.hypot((wx + 0.80) / 0.30, (wy - 0.118) / 0.058);
-      const p5 = Math.hypot((wx - 0.80) / 0.30, (wy - 0.118) / 0.058);
-      const p6 = Math.hypot((wx - 0.18) / 0.24, (wy - 0.052) / 0.074);
-      const p7 = Math.hypot((wx + 0.20) / 0.26, (wy - 0.060) / 0.072);
-      const d = Math.min(p1, p2, p3, p4, p5, p6, p7);
+    const bayerRow = (row & 3) << 2;
+    const altFade = 1.0 - smoothstep(0.32, 0.50, wy);
+    if (altFade <= 0.01) continue;
 
-      if (d < 1.0) {
-        const puff = Math.sin(wx * 14 + tFrame * 0.05) * 0.052 + Math.cos(wx * 27 - wy * 19) * 0.028;
-        const density = (1.0 - d + puff) * (1.0 - wy * 1.65);
-        if (density <= 0.06) continue;
+    for (let col = 0; col < GRID_COLS; col++) {
+      const wx = colToWorldZ0(col);
 
-        const bayer = BAYER4[((row & 3) << 2) + (col & 3)] * 0.08;
-        const dd = density + bayer;
-        const topLight = clamp(1.0 - wy * 5.0, 0.22, 1.0);
-        const r = lerp(64, 152, topLight * density);
-        const g = lerp(74, 170, topLight * density);
-        const b = lerp(94, 198, topLight * density);
+      // Multi-octave organic billowing turbulence (breaks up all flat oval edges)
+      const n1 = stormNoise2(wx * 3.4 - driftFar * 2.0 + 4.1, wy * 8.8 + 1.7);
+      const n2 = stormNoise2(wx * 8.0 - driftNear * 3.0 + 11.3, wy * 20.0 - 2.4);
+      const n3 = stormNoise2(wx * 16.0 + 2.8, wy * 35.0 + 6.9);
+      const fbm = n1 * 0.55 + n2 * 0.30 + n3 * 0.15;
 
-        let code = 46;
-        if (dd > 0.54) code = 35;
-        else if (dd > 0.42) code = 61;
-        else if (dd > 0.30) code = 45;
-        else if (dd > 0.18) code = 58;
-        setCell(buf, col, row, code, r, g, b);
+      // Combine distinct storm cloud banks with ragged turbulent edges
+      let bestD = 9.0;
+      let localDark = 1.0;
+      let secondD = 9.0;
+      for (let i = 0; i < banks.length; i++) {
+        const bk = banks[i];
+        const dx = (wx - bk.x) / bk.rx;
+        if (Math.abs(dx) > 1.35) continue;
+        const dy = (wy - bk.y) / bk.ry;
+        if (Math.abs(dy) > 1.35) continue;
+        // Billowing cauliflower top, flatter torn rain-belly underside
+        const dyWarped = dy > 0 ? dy * 1.25 : dy * 0.92;
+        const d = Math.hypot(dx, dyWarped) + (fbm - 0.50) * 0.62;
+        if (d < bestD) {
+          secondD = bestD;
+          bestD = d;
+          localDark = bk.dark;
+        } else if (d < secondD) {
+          secondD = d;
+        }
       }
+
+      if (bestD >= 0.95) continue;
+
+      const core = clamp((0.95 - bestD) * 1.38, 0, 1) * altFade;
+      if (core < 0.07) continue;
+
+      // Cloud seam/rift mask: edges & overlapping cloud fissures catch the electric lightning glow!
+      const rimEdge = smoothstep(0.95, 0.58, bestD) * smoothstep(0.24, 0.70, bestD);
+      const seamCrack = Math.exp(-Math.pow((secondD - bestD) / 0.22, 2)) * smoothstep(0.92, 0.42, bestD);
+      const billowCrest = smoothstep(0.46, 0.84, n2 * 0.65 + n3 * 0.35);
+
+      // Evaluate localized internal sheet-lightning illumination from the 3 storm pockets
+      let elec = 0;
+      let coreFlash = 0;
+      for (let b = 0; b < bolts.length; b++) {
+        const bt = bolts[b];
+        const bx = (wx - bt.x) / bt.rx;
+        const by = (wy - bt.y) / bt.ry;
+        const bd2 = bx * bx + by * by;
+        if (bd2 < 2.2) {
+          const rad = Math.exp(-bd2 * 1.75);
+          elec += rad * bt.glow;
+          // Organic internal sheet-lightning hot pocket glowing through billowing cloud folds
+          if (bt.glow > 0.48 && bd2 < 0.55) {
+            const foldFlash = Math.exp(-bd2 * 4.5) * smoothstep(0.42, 0.82, n2 * 0.6 + n3 * 0.4);
+            coreFlash = Math.max(coreFlash, foldFlash * (bt.glow - 0.42) * 1.15);
+          }
+        }
+      }
+
+      // Base cloud is brooding dark midnight charcoal-slate; lightning tinges crevices, rims & undersides!
+      const baseDepth = clamp((core * (0.52 + 0.48 * fbm)) / localDark, 0, 1);
+      const lightningCatch = elec * (0.30 + 0.68 * rimEdge + 0.62 * seamCrack + 0.40 * billowCrest);
+      const totalGlow = clamp(baseDepth * 0.28 + lightningCatch * 0.86 + coreFlash * 0.72, 0, 1.35);
+
+      // Deep storm-charcoal body -> cold electric blue-violet rim tinge -> crisp ice-white sheet flash
+      const r = lerp(12, 30, baseDepth) + lightningCatch * 108 + coreFlash * 160;
+      const g = lerp(15, 37, baseDepth) + lightningCatch * 130 + coreFlash * 182;
+      const b = lerp(24, 58, baseDepth) + lightningCatch * 188 + coreFlash * 228;
+
+      const bayer = BAYER4[bayerRow + (col & 3)] * 0.07;
+      const tone = totalGlow + bayer;
+
+      // Dark billowing storm ink stays brooding & textured; only lightning-tinged edges & cores flare bright
+      let code = 46; // '.'
+      if (coreFlash > 0.46) code = 35; // '#' bright internal sheet-lightning heart
+      else if (tone > 0.78) code = 42; // '*' electric hot cloud edge
+      else if (tone > 0.58) code = 43; // '+' charged silver-blue lining
+      else if (tone > 0.42) code = 61; // '=' lit storm ridge
+      else if (tone > 0.28) code = 126; // '~' heavy rolling storm belly
+      else if (tone > 0.17) code = 45; // '-' dark brooding slate mass
+      else if (tone > 0.10) code = 58; // ':' misty ragged cloud fringe
+      setCell(buf, col, row, code, r, g, b);
     }
   }
 
@@ -2421,7 +2528,6 @@ function renderPerspectiveSdf(
       const mat = outMat;
       const lx = outLocalX;
       const ly = outLocalY;
-      const lz = outLocalZ;
 
       // Fast 3-tap forward finite-difference 3D normal (reuses dHit -> 25% fewer SDF evals per hit cell!)
       const gx = evalDist(hx + eps, hy, hz, false) - dHit;
@@ -2446,9 +2552,11 @@ function renderPerspectiveSdf(
           shadow = 1.0;
         }
       }
-      // Keep facial features clearly readable under the detective's fedora brim
-      if (mat === MAT_SKIN || mat === MAT_EYE_WHITE || mat === MAT_IRIS || mat === MAT_LIP) {
-        shadow = Math.max(shadow, 0.56);
+      // Keep bony facial ridges readable under the fedora brim while letting orbital & cheek hollows drop dark
+      if (mat === MAT_SKIN || mat === MAT_LIP) {
+        shadow = Math.max(shadow, 0.42);
+      } else if (mat === MAT_EYE_WHITE || mat === MAT_IRIS) {
+        shadow = Math.max(shadow, 0.30);
       }
 
       // View vector (-rd) for true perspective Fresnel & half-vector specular
@@ -2485,27 +2593,27 @@ function renderPerspectiveSdf(
 
         switch (mat) {
           case MAT_SKIN: {
-            // Pale, gaunt bone-ivory noir complexion with shadowy hollow-jaw contrast
+            // Stark pale bone-ivory noir complexion with deep ash-shadowed jaw hollows
             const isStubble = outStubble > 0;
             const stubGrain = isStubble ? Math.sin(lx * 420 + ly * 370) * 0.016 : 0;
-            tr = isStubble ? 162 : 226;
-            tg = isStubble ? 152 : 214;
-            tb = isStubble ? 142 : 198;
-            ta = (isStubble ? 0.68 : 0.88) + stubGrain;
-            ts = 0.22; tp = 15; tsss = 0.12;
+            tr = isStubble ? 140 : 236;
+            tg = isStubble ? 136 : 228;
+            tb = isStubble ? 130 : 212;
+            ta = (isStubble ? 0.54 : 0.92) + stubGrain;
+            ts = 0.28; tp = 18; tsss = 0.05;
             break;
           }
           case MAT_LIP:
-            tr = 152; tg = 126; tb = 118;
-            ta = 0.62; ts = 0.18; tp = 14; tsss = 0.08;
+            tr = 118; tg = 112; tb = 108;
+            ta = 0.46; ts = 0.14; tp = 14; tsss = 0.02;
             break;
           case MAT_EYE_WHITE:
-            tr = 196; tg = 204; tb = 214;
-            ta = 0.78; ts = 0.72; tp = 28;
+            tr = 148; tg = 156; tb = 166;
+            ta = 0.42; ts = 0.65; tp = 28;
             break;
           case MAT_IRIS:
-            tr = 42; tg = 54; tb = 68;
-            ta = 0.18; ts = 1.35; tp = 44;
+            tr = 28; tg = 36; tb = 48;
+            ta = 0.14; ts = 1.45; tp = 48;
             break;
           case MAT_HAIR:
             tr = 88; tg = 76; tb = 70;
@@ -4553,19 +4661,6 @@ export const AUDIO_CUES = {
   })),
 };
 
-export function frameCharsToText(chars: Uint8Array, cols = RESOLUTION_PRESETS.standard.cols, rows = RESOLUTION_PRESETS.standard.rows): string {
-  const lines: string[] = new Array(rows);
-  for (let r = 0; r < rows; r++) {
-    const start = r * cols;
-    let s = '';
-    for (let c = 0; c < cols; c++) {
-      s += String.fromCharCode(chars[start + c]);
-    }
-    lines[r] = s;
-  }
-  return lines.join('\n');
-}
-
 export function renderFrameUncached(index: number, resolution: ResolutionMode = 'standard'): AsciiFrame {
   applyResolution(resolution);
   const safeIdx = ((index % TOTAL_FRAMES) + TOTAL_FRAMES) % TOTAL_FRAMES;
@@ -4579,8 +4674,4 @@ export function renderFrameUncached(index: number, resolution: ResolutionMode = 
     phase: recipe.phase,
     weight: recipe.weight,
   };
-}
-
-export function getAsciiFrame(index: number, resolution: ResolutionMode = 'standard'): AsciiFrame {
-  return renderFrameUncached(index, resolution);
 }

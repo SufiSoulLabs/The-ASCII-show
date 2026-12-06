@@ -1,4 +1,4 @@
-import { BH_TOTAL_FRAMES } from './blackHoleFrames';
+import { BH_TOTAL_FRAMES } from './channelMeta';
 import { connectSpatialMaster } from './spatialMaster';
 
 /**
@@ -35,8 +35,6 @@ export class BlackHoleAudioEngine {
   private masterGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
-  private jetFilter: BiquadFilterNode | null = null;
-  private jetGain: GainNode | null = null;
   private organFilter: BiquadFilterNode | null = null;
   private organGain: GainNode | null = null;
   private noiseSource: AudioBufferSourceNode | null = null;
@@ -105,19 +103,6 @@ export class BlackHoleAudioEngine {
     noiseSource.connect(windFilter);
     windFilter.connect(windGain);
     windGain.connect(master);
-
-    // 1b. Early polar jet synchrotron shimmer
-    const jetFilter = ctx.createBiquadFilter();
-    jetFilter.type = 'bandpass';
-    jetFilter.frequency.value = 1150;
-    jetFilter.Q.value = 1.4;
-
-    const jetGain = ctx.createGain();
-    jetGain.gain.value = 0.0001;
-
-    noiseSource.connect(jetFilter);
-    jetFilter.connect(jetGain);
-    jetGain.connect(master);
     noiseSource.start();
 
     // 2. Cathedral organ cosmic drone (pitch redshifted downward during plunge)
@@ -150,8 +135,6 @@ export class BlackHoleAudioEngine {
     this.masterGain = master;
     this.windFilter = windFilter;
     this.windGain = windGain;
-    this.jetFilter = jetFilter;
-    this.jetGain = jetGain;
     this.organFilter = organFilter;
     this.organGain = organGain;
     this.noiseSource = noiseSource;
@@ -202,7 +185,6 @@ export class BlackHoleAudioEngine {
     // Absolute zero blackout window (u = 0.855..0.955): dead silence, reset pitch silently for next loop
     if (u >= 0.855 && u < 0.955) {
       if (this.windGain) this.windGain.gain.setTargetAtTime(0.0001, now, 0.05);
-      if (this.jetGain) this.jetGain.gain.setTargetAtTime(0.0001, now, 0.04);
       if (this.organGain) this.organGain.gain.setTargetAtTime(0.0001, now, 0.05);
       if (u >= 0.92) {
         for (let i = 0; i < this.organOscs.length; i++) {
@@ -219,11 +201,6 @@ export class BlackHoleAudioEngine {
     const plunge = isRebirth ? 0 : smoothstep(0.05, 0.72, u);
     const horizonDrain = isRebirth ? rebirthEnv : 1 - smoothstep(0.68, 0.85, u);
 
-    // Match early polar synchrotron shimmer (u = 0.05..0.44)
-    const jetEnv = isRebirth
-      ? 0
-      : smoothstep(0.05, 0.16, u) * (1 - smoothstep(0.30, 0.44, u)) * 0.75;
-
     // Gravitational redshift: pitch bends smoothly downward (1.0 -> 0.56) as you fall into the well
     const pitchMult = isRebirth ? 1.0 : 1.0 - 0.44 * smoothstep(0.24, 0.84, u);
     for (let i = 0; i < this.organOscs.length; i++) {
@@ -233,20 +210,15 @@ export class BlackHoleAudioEngine {
     // Accretion torrent swells through mid-plunge, then chokes down to muffled sub-vacuum
     const choke = isRebirth ? 0 : smoothstep(0.54, 0.82, u);
     if (this.windFilter && this.windGain) {
-      const targetFreq = Math.max(75, (230 + plunge * 320 + jetEnv * 150) * (1 - choke * 0.76));
-      const targetGain = Math.max(0.0001, (0.19 + plunge * 0.16 + jetEnv * 0.06) * horizonDrain);
+      const targetFreq = Math.max(75, (230 + plunge * 320) * (1 - choke * 0.76));
+      const targetGain = Math.max(0.0001, (0.19 + plunge * 0.16) * horizonDrain);
       this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.14);
       this.windGain.gain.setTargetAtTime(targetGain, now, 0.12);
     }
 
-    if (this.jetFilter && this.jetGain) {
-      this.jetFilter.frequency.setTargetAtTime(980 + jetEnv * 1100, now, 0.15);
-      this.jetGain.gain.setTargetAtTime(0.0001 + jetEnv * 0.19 * horizonDrain, now, 0.14);
-    }
-
     if (this.organFilter && this.organGain) {
-      const targetCutoff = Math.max(85, (380 + plunge * 360 + jetEnv * 480) * (1 - choke * 0.80));
-      const targetOrganGain = Math.max(0.0001, (0.14 + plunge * 0.09 + jetEnv * 0.06) * horizonDrain);
+      const targetCutoff = Math.max(85, (380 + plunge * 360) * (1 - choke * 0.80));
+      const targetOrganGain = Math.max(0.0001, (0.14 + plunge * 0.09) * horizonDrain);
       this.organFilter.frequency.setTargetAtTime(targetCutoff, now, 0.14);
       this.organGain.gain.setTargetAtTime(targetOrganGain, now, 0.12);
     }
@@ -339,8 +311,6 @@ export class BlackHoleAudioEngine {
     this.masterGain = null;
     this.windFilter = null;
     this.windGain = null;
-    this.jetFilter = null;
-    this.jetGain = null;
     this.organFilter = null;
     this.organGain = null;
   }

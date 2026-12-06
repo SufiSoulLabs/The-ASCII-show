@@ -1,4 +1,4 @@
-import { SC_TOTAL_FRAMES } from './sunCrushFrames';
+import { SC_TOTAL_FRAMES } from './channelMeta';
 import { connectSpatialMaster } from './spatialMaster';
 
 /**

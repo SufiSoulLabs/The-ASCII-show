@@ -118,40 +118,41 @@ export function getBlackoutAmount(u: number): number {
 const BUBBLES: readonly BubbleSpec[] = (() => {
   const list: BubbleSpec[] = [];
 
-  // 1. Your last air escaping upward (0.00..0.22)
-  for (let i = 0; i < 32; i++) {
+  // 1. Your last air escaping upward in crisp silver clusters & trailing micro-pearls (0.00..0.24)
+  for (let i = 0; i < 48; i++) {
     const r0 = hash1(i * 3.1 + 1.7);
     const r1 = hash1(i * 7.3 + 5.2);
     const r2 = hash1(i * 11.9 + 9.4);
     const r3 = hash1(i * 17.7 + 2.1);
+    const isMicro = i % 3 !== 0;
     list.push({
-      spawnU: -0.05 + (i / 32) * 0.23 + (r0 - 0.5) * 0.02,
-      lifeU: 0.13 + r1 * 0.11,
-      baseX: (r2 - 0.5) * 0.34,
-      driftX: (r3 - 0.5) * 0.18,
-      wobbleFreq: 7 + r0 * 9,
+      spawnU: -0.05 + (i / 48) * 0.25 + (r0 - 0.5) * 0.018,
+      lifeU: (isMicro ? 0.14 : 0.12) + r1 * 0.11,
+      baseX: (r2 - 0.5) * (isMicro ? 0.30 : 0.36),
+      driftX: (r3 - 0.5) * 0.16,
+      wobbleFreq: 8 + r0 * 10,
       wobblePhase: r1 * TAU,
-      radius: 0.015 + r3 * 0.032,
-      bright: 0.72 + r2 * 0.28,
+      radius: isMicro ? 0.009 + r3 * 0.013 : 0.020 + r3 * 0.028,
+      bright: 0.78 + r2 * 0.22,
     });
   }
 
   // 2. Desperate tiny micro-bubbles shaken loose by diaphragm spasms
   BREATHLESS_SPASMS.forEach((sp, sIdx) => {
     const su = sp.frame / BR_ACTIVE_FRAMES;
-    const count = sIdx >= 2 ? 3 : 4;
+    const count = sIdx >= 2 ? 4 : 6;
     for (let k = 0; k < count; k++) {
       const r0 = hash1(100 + sIdx * 19 + k * 4.7);
       const r1 = hash1(200 + sIdx * 23 + k * 6.1);
       list.push({
-        spawnU: su + k * 0.004,
-        lifeU: 0.08 + r0 * 0.045,
+        spawnU: su + k * 0.0035,
+        lifeU: 0.075 + r0 * 0.05,
         baseX: (r1 - 0.5) * 0.18,
         driftX: (r0 - 0.5) * 0.09,
-        wobbleFreq: 11 + r1 * 7,
+        wobbleFreq: 12 + r1 * 7,
         wobblePhase: r0 * TAU,
-        radius: 0.011 + r1 * 0.013,
-        bright: 0.60 + r0 * 0.25,
+        radius: 0.008 + r1 * 0.014,
+        bright: 0.68 + r0 * 0.28,
       });
     }
   });
@@ -321,72 +322,69 @@ export function renderBreathlessFrame(frameIndex: number): AsciiFrame {
       const ripple = (wave1 * 0.45 + wave2 * 0.35 + wave3 * 0.20) * (0.045 + (1 - descent) * 0.025);
       const effPortalR = portalR + ripple;
 
-      // Base deep underwater ambient color (true midnight abyss so Snell's window, ripples & bubbles pop)
-      const depthFade = 1 - descent * 0.72;
-      let rr = 0.005 * depthFade;
-      let gg = 0.022 * depthFade;
-      let bb = 0.036 * depthFade;
-      let isRipple = false;
+      // True midnight-abyss ocean floor so Snell's window caustics, shafts & bubbles slice cleanly through darkness
+      const depthFade = 1 - descent * 0.80;
+      let rr = 0.002 * depthFade;
+      let gg = 0.008 * depthFade;
+      let bb = 0.015 * depthFade;
       let isBubble = false;
+      let isBubbleMicro = false;
       let isSpark = false;
 
-      // 1. Snell's Window — the shimmering bright portal of sky & air overhead
-      if (distP < effPortalR * 1.18) {
-        const inside = 1 - smoothstep(effPortalR * 0.72, effPortalR * 1.08, distP);
-        // Rippling bright surface caustics across the water ceiling
-        const causticA = 0.5 + 0.5 * Math.sin(nx * 14.0 + Math.sin(ny * 10.0 + tSec * 2.3) * 1.8 + tSec * 1.8);
-        const causticB = 0.5 + 0.5 * Math.cos(ny * 13.0 - Math.cos(nx * 11.0 - tSec * 1.9) * 1.6 - tSec * 1.4);
-        const surfaceShimmer = Math.pow(causticA * 0.55 + causticB * 0.45, 1.35);
+      // 1. Snell's Window — razor-crisp sunlit caustic ridges dancing inside the shrinking air portal
+      if (distP < effPortalR * 1.20) {
+        const inside = 1 - smoothstep(effPortalR * 0.70, effPortalR * 1.04, distP);
+        // Sharp ridgeline underwater sunlight caustics (high-contrast refractive web, never muddy pillows)
+        const cWarpX = nx * 12.5 + Math.sin(ny * 8.5 + tSec * 2.2) * 1.45;
+        const cWarpY = ny * 11.5 - Math.cos(nx * 9.5 - tSec * 1.85) * 1.35;
+        const ridgeA = 1 - Math.abs(Math.sin(cWarpX + Math.cos(cWarpY) * 0.75 + tSec * 1.3));
+        const ridgeB = 1 - Math.abs(Math.cos(cWarpY * 1.15 - Math.sin(cWarpX * 0.9) * 0.7 - tSec * 1.1));
+        const causticWeb = Math.pow(ridgeA, 4.2) * 0.88 + Math.pow(ridgeB, 4.5) * 0.72 + Math.pow(ridgeA * ridgeB, 2.2) * 0.65;
 
-        // Bright pale daylight center, cooler turquoise-silver around the refracted rim
         const coreRatio = Math.max(0, 1 - distP / Math.max(0.08, effPortalR));
-        const skyBright = (0.48 + 0.56 * coreRatio + 0.44 * surfaceShimmer) * (1 - descent * 0.52);
+        const skyBright = (0.34 + 0.66 * Math.pow(coreRatio, 1.15) + 0.78 * causticWeb) * (1 - descent * 0.44);
 
-        rr += inside * skyBright * (0.52 + 0.44 * coreRatio);
+        rr += inside * skyBright * (0.46 + 0.50 * coreRatio + 0.20 * causticWeb);
         gg += inside * skyBright * (0.86 + 0.14 * coreRatio);
-        bb += inside * skyBright * (0.98);
+        bb += inside * skyBright * 1.04;
 
-        // Refracted luminous turquoise wave rim right at the critical angle boundary
-        const rimBand = Math.exp(-Math.pow((distP - effPortalR * 0.96) / (0.042 + portalR * 0.08), 2));
-        if (rimBand > 0.15) {
-          const rimBright = rimBand * (0.45 + 0.55 * (0.5 + 0.5 * wave3)) * (1 - descent * 0.48);
-          rr += rimBright * 0.24;
-          gg += rimBright * 0.76;
-          bb += rimBright * 0.88;
-          isRipple = true;
+        // Razor-crisp refracted silver-aqua meniscus ring right on the critical angle edge
+        const rimBand = Math.exp(-Math.pow((distP - effPortalR * 0.97) / (0.026 + portalR * 0.05), 2));
+        if (rimBand > 0.10) {
+          const rimBright = rimBand * (0.42 + 0.68 * Math.pow(0.5 + 0.5 * wave3, 2.2)) * (1 - descent * 0.42);
+          rr += rimBright * 0.36;
+          gg += rimBright * 0.92;
+          bb += rimBright * 1.06;
         }
       } else {
-        // 2. Dark Total Internal Reflection under-surface ripples outside Snell's window
-        const darkWave =
-          0.5 +
-          0.5 *
-            Math.sin(nx * 8.5 + wave1 * 1.4 + tSec * 1.35) *
-            Math.cos(ny * 6.5 - tSec * 1.1 + wave2 * 0.9);
-        const distFall = Math.exp(-Math.max(0, distP - effPortalR) * 1.75);
-        const underSurface = Math.pow(darkWave, 2.4) * distFall * (0.28 - descent * 0.17);
-        if (underSurface > 0.015) {
-          rr += underSurface * 0.18;
-          gg += underSurface * 0.62;
-          bb += underSurface * 0.76;
-          isRipple = true;
+        // 2. Crisp dark Total Internal Reflection silver-teal wave crests separated by pitch-black water
+        const crestA = 1 - Math.abs(Math.sin(nx * 9.2 + wave1 * 1.45 + tSec * 1.45));
+        const crestB = 1 - Math.abs(Math.cos(ny * 7.4 - tSec * 1.15 + wave2 * 1.05));
+        const sharpCrest = Math.pow(crestA * 0.62 + crestB * 0.38, 4.6);
+        const distFall = Math.exp(-Math.max(0, distP - effPortalR) * 2.05);
+        const underSurface = sharpCrest * distFall * (0.38 - descent * 0.25);
+        if (underSurface > 0.018) {
+          rr += underSurface * 0.16;
+          gg += underSurface * 0.66;
+          bb += underSurface * 0.84;
         }
       }
 
-      // 3. Piercing Volumetric God-Rays (light shafts descending from the air portal)
-      if (distP > effPortalR * 0.45 && distP < 1.85) {
+      // 3. Piercing Volumetric Sunlight Shafts slicing downward into the abyss
+      if (distP > effPortalR * 0.40 && distP < 1.88) {
         const rayPhase = angP * 7.0 + Math.sin(tSec * 0.85 + angP * 2.0) * 0.65;
-        const rayBeam = Math.pow(0.5 + 0.5 * Math.sin(rayPhase), 5.0);
-        const raySecondary = Math.pow(0.5 + 0.5 * Math.cos(angP * 11.0 - tSec * 0.55), 6.0);
-        const shafts = (rayBeam * 0.72 + raySecondary * 0.40) * Math.exp(-Math.max(0, distP - effPortalR * 0.6) * 1.35);
-        const shaftVis = shafts * (0.34 - descent * 0.24);
-        if (shaftVis > 0.01) {
-          rr += shaftVis * 0.32;
-          gg += shaftVis * 0.78;
-          bb += shaftVis * 0.86;
+        const rayBeam = Math.pow(0.5 + 0.5 * Math.sin(rayPhase), 6.5);
+        const raySecondary = Math.pow(0.5 + 0.5 * Math.cos(angP * 11.0 - tSec * 0.55), 7.5);
+        const shafts = (rayBeam * 0.88 + raySecondary * 0.52) * Math.exp(-Math.max(0, distP - effPortalR * 0.55) * 1.45);
+        const shaftVis = shafts * (0.42 - descent * 0.28);
+        if (shaftVis > 0.012) {
+          rr += shaftVis * 0.28;
+          gg += shaftVis * 0.84;
+          bb += shaftVis * 0.96;
         }
       }
 
-      // 4. Rising Escaping Air Bubbles (specular silver-cyan rings)
+      // 4. Rising Escaping Air Bubbles (crisp specular silver-cyan rings + micro-bubble wake trails)
       for (let b = 0; b < activeBubbles.length; b++) {
         const bub = activeBubbles[b];
         const bdx = nx - bub.x;
@@ -395,53 +393,66 @@ export function renderBreathlessFrame(frameIndex: number): AsciiFrame {
         const br2 = bub.r * bub.r;
         if (bd2 < br2 * 1.35) {
           const bd = Math.sqrt(bd2) / bub.r;
-          const ring = Math.exp(-Math.pow((bd - 0.80) / 0.22, 2));
+          const ring = Math.exp(-Math.pow((bd - 0.82) / 0.18, 2));
           const glintDx = bdx / bub.r + 0.34;
           const glintDy = bdy / bub.r - 0.38;
-          const glint = Math.exp(-(glintDx * glintDx + glintDy * glintDy) * 6.5);
-          const body = bd < 0.85 ? 0.16 * (1 - bd * 0.5) : 0;
-          const bLum = (ring * 0.75 + glint * 1.05 + body) * bub.bright;
+          const glint = Math.exp(-(glintDx * glintDx + glintDy * glintDy) * 8.0);
+          const body = bd < 0.80 ? 0.10 * (1 - bd * 0.6) : 0;
+          const bLum = (ring * 0.92 + glint * 1.35 + body) * bub.bright;
           if (bLum > 0.04) {
-            rr += bLum * 0.72;
-            gg += bLum * 0.94;
-            bb += bLum * 1.0;
+            rr += bLum * 0.78;
+            gg += bLum * 0.96;
+            bb += bLum * 1.08;
             isBubble = true;
+            if (bub.r < 0.016) isBubbleMicro = true;
+          }
+        } else if (bdy < 0 && bdy > -bub.r * 5.2 && Math.abs(bdx) < bub.r * 0.62) {
+          // Subtle sparkling micro-wake trailing directly beneath each rising bubble
+          const wakeT = -bdy / (bub.r * 5.2);
+          const wDot = Math.pow(0.5 + 0.5 * Math.sin(bdy * 240.0 + b * 3.1), 4.0);
+          const wakeLum = Math.exp(-((bdx / (bub.r * 0.28)) ** 2)) * (1 - wakeT) * wDot * bub.bright * 0.42;
+          if (wakeLum > 0.04) {
+            rr += wakeLum * 0.66;
+            gg += wakeLum * 0.90;
+            bb += wakeLum * 1.0;
+            isBubbleMicro = true;
           }
         }
       }
 
-      // 5. Hypoxic Tunnel Vision + Pulsing Arterial Pressure Rim + Phosphene Snow
+      // 5. Hypoxic Tunnel Vision + Tighter Claustrophobic Choke + Pulsing Arterial Rim + Phosphene Snow
       if (hypoxia > 0.01) {
-        const tunnelMask = 1 - smoothstep(tunnelR - tunnelFeather, tunnelR + tunnelFeather * 0.65, tvDist);
-        const chokeFloor = (1 - hypoxia) * 0.18;
+        const sharpFeather = Math.max(0.055, tunnelFeather * 0.82);
+        const tunnelMask = 1 - smoothstep(tunnelR - sharpFeather, tunnelR + sharpFeather * 0.55, tvDist);
+        const chokeFloor = (1 - hypoxia) * 0.12;
         const vis = Math.max(chokeFloor, tunnelMask);
 
         rr *= vis;
         gg *= vis;
         bb *= vis;
 
-        // Faint bruised arterial crimson-violet throb right along the closing tunnel border on each heartbeat
+        // Bruised arterial crimson-violet throb tightening around the closing tunnel border on each heartbeat
         const rimDist = Math.abs(tvDist - tunnelR);
-        if (rimDist < 0.22 && (hbPulse > 0.05 || spasm > 0.05)) {
-          const rimPulse = Math.exp(-(rimDist * rimDist) / 0.014) * hypoxia * (hbPulse * 0.34 + spasm * 0.28);
-          rr += rimPulse * 0.82;
-          gg += rimPulse * 0.12;
-          bb += rimPulse * 0.24;
+        if (rimDist < 0.20 && (hbPulse > 0.05 || spasm > 0.05)) {
+          const rimPulse = Math.exp(-(rimDist * rimDist) / 0.010) * hypoxia * (hbPulse * 0.42 + spasm * 0.34);
+          rr += rimPulse * 0.90;
+          gg += rimPulse * 0.10;
+          bb += rimPulse * 0.22;
         }
 
-        // Hypoxic phosphene sparks ("seeing stars" glittering wildly in the darkened periphery)
+        // Hypoxic phosphene sparks ("seeing stars" glittering sharply in the darkened periphery)
         if (hypoxia > 0.22 && tvDist > tunnelR * 0.72) {
           const sparkCell = hash2(col * 1.7 + (idx >> 1) * 19.3, row * 2.3 + (idx >> 1) * 7.1);
           const sparkThresh = 0.996 - hypoxia * 0.017 - hbPulse * 0.008 - spasm * 0.010;
           if (sparkCell > sparkThresh) {
             const spMag = (sparkCell - sparkThresh) / (1 - sparkThresh);
             const bandFade = Math.exp(-Math.max(0, tvDist - tunnelR) * 1.45);
-            const spLum = spMag * bandFade * hypoxia * (0.45 + 0.55 * hbPulse + 0.35 * spasm);
+            const spLum = spMag * bandFade * hypoxia * (0.48 + 0.58 * hbPulse + 0.38 * spasm);
             if (spLum > 0.06) {
               const warmTint = hash2(col + 3.1, row + idx * 0.7) > 0.65;
-              rr += spLum * (warmTint ? 0.95 : 0.72);
-              gg += spLum * (warmTint ? 0.32 : 0.76);
-              bb += spLum * (warmTint ? 0.42 : 0.96);
+              rr += spLum * (warmTint ? 0.98 : 0.74);
+              gg += spLum * (warmTint ? 0.30 : 0.82);
+              bb += spLum * (warmTint ? 0.42 : 1.02);
               isSpark = true;
             }
           }
@@ -455,26 +466,26 @@ export function renderBreathlessFrame(frameIndex: number): AsciiFrame {
         bb *= blackoutVis;
       }
 
-      // Filmic soft clamp + pure 7-bit ASCII glyph mapping
-      const lum = rr * 0.28 + gg * 0.58 + bb * 0.14;
-      if (lum < 0.038) continue;
+      // Filmic soft clamp + full 30-glyph engraving ASCII ramp (crisp caustics & liquid gradients!)
+      const lum = rr * 0.26 + gg * 0.58 + bb * 0.16;
+      if (lum < 0.042) continue;
 
-      const tmR = rr / (1 + rr * 0.65);
-      const tmG = gg / (1 + gg * 0.65);
-      const tmB = bb / (1 + bb * 0.65);
-      const mappedLum = Math.min(1, tmR * 0.28 + tmG * 0.58 + tmB * 0.14);
-      if (mappedLum < 0.04) continue;
+      const tmR = rr / (1 + rr * 0.55);
+      const tmG = gg / (1 + gg * 0.55);
+      const tmB = bb / (1 + bb * 0.55);
+      const mappedLum = Math.min(1, tmR * 0.26 + tmG * 0.58 + tmB * 0.16);
+      if (mappedLum < 0.045) continue;
 
       let code: number;
       if (isSpark) {
         const sIdx = Math.min(SPARK_GLYPHS.length - 1, Math.floor(mappedLum * SPARK_GLYPHS.length));
         code = SPARK_GLYPHS.charCodeAt(sIdx);
-      } else if (isBubble && mappedLum > 0.18) {
-        code = mappedLum > 0.62 ? 79 : mappedLum > 0.38 ? 48 : 111; // 'O' / '0' / 'o'
-      } else if (isRipple && mappedLum > 0.09 && mappedLum < 0.46) {
-        code = mappedLum > 0.26 ? 126 : mappedLum > 0.16 ? 61 : 45; // '~' / '=' / '-'
+      } else if (isBubble && mappedLum > 0.22) {
+        code = mappedLum > 0.66 ? 79 : mappedLum > 0.42 ? 48 : 111; // 'O' / '0' / 'o' crisp specular bubbles
+      } else if (isBubbleMicro && mappedLum > 0.14) {
+        code = mappedLum > 0.34 ? 111 : 46; // 'o' / '.' fine rising micro-pearls
       } else {
-        const rampIdx = Math.min(RAMP_LEN - 1, Math.max(1, Math.floor(mappedLum * (RAMP_LEN - 1) + 0.3)));
+        const rampIdx = Math.min(RAMP_LEN - 1, Math.max(1, Math.floor(mappedLum * (RAMP_LEN - 1) + 0.35)));
         code = SHADE_RAMP.charCodeAt(rampIdx);
       }
 

@@ -1,4 +1,4 @@
-import { AUDIO_CUES } from './asciiFrames';
+import { NOIR_AUDIO_CUES as AUDIO_CUES } from './channelMeta';
 import { connectSpatialMaster } from './spatialMaster';
 
 interface FootstepCue {

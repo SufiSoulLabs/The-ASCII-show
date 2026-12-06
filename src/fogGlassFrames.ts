@@ -144,6 +144,7 @@ interface HandGlassState {
   visibility: number;
   refogFactor: number;
   eyesPresence: number; // Brief terrifying appearance of two eyes right after hand wipes & retreats!
+  smileOpen: number; // Unsettling wide grin stretching open as the stalker comes into view
   eyeGazeX: number;
   eyeGazeY: number;
   segments: Seg2D[];
@@ -233,17 +234,20 @@ function buildHandGlassState(u: number): HandGlassState {
     visibility = 1 - smoothstep(0.825, 0.885, u);
   }
 
-  // Keep the wiped window crystal-clear while the two scary eyes stare (~0.85..0.94),
-  // then breathe cold fog smoothly back over them right before the loop restarts!
-  const refogFactor = smoothstep(0.922, 0.992, u);
+  // Keep the wiped window crystal-clear while the stalker stares deadpan and then smiles in the final second,
+  // then breathe cold fog smoothly back right before the 10s loop repeats seamlessly!
+  const refogFactor = smoothstep(0.954, 0.998, u);
 
-  // Brief terrifying beat (~1.0s): TWO SCARY EYES materialize in the cleared dark window right before restart!
-  //   0.848..0.872: emerge silently from the pitch-black abyss behind the cleared glass
-  //   0.872..0.935: cold, unblinking dead-on stare directly at the viewer
-  //   0.935..0.975: swallowed back into darkness & creeping condensation fog
+  // Terrifying finale (~1.5s):
+  //   0.848..0.874: cold, deadpan sleepless eyes emerge silently from the dark behind the cleared glass
+  //   0.874..0.896: unblinking, expressionless stare locked dead-on onto the viewer
+  //   0.896..0.966: in the LAST SECOND before the loop repeats, a slow, chilling, slightly asymmetric stalker smile creeps across his face
+  //   0.966..0.996: swallowed smoothly back into darkness & cold condensation fog for a seamless restart
   const eyesIn = smoothstep(0.848, 0.874, u);
-  const eyesOut = 1 - smoothstep(0.935, 0.974, u);
+  const eyesOut = 1 - smoothstep(0.966, 0.996, u);
   const eyesPresence = eyesIn * eyesOut;
+  // Deadpan until the last second (~9.0s), then a slow, taut, knowing stalker smile creeps across the lower face while the eyes stay dead still!
+  const smileOpen = smoothstep(0.896, 0.946, u) * eyesOut;
   // Subtle eerie gaze lock: pupils drift slightly from down-left (watching the retreating hand) straight onto YOU!
   const gazeLock = smoothstep(0.858, 0.895, u);
   const eyeGazeX = mix(-0.018, 0.0, gazeLock);
@@ -386,6 +390,7 @@ function buildHandGlassState(u: number): HandGlassState {
     visibility,
     refogFactor,
     eyesPresence,
+    smileOpen,
     eyeGazeX,
     eyeGazeY,
     segments,
@@ -523,38 +528,184 @@ function evalScaryEyes(
 
   if (state.eyesPresence <= 0.01) return;
 
-  // Centered right inside the wiped transparent window (slightly above screen center for eerie looming gaze!)
-  const eyCenterY = 0.08;
-  const eyHalfSep = 0.235;
+  // Centered right inside the wiped transparent window (eyes slightly above center so the big grin sits cleanly in the clear pane)
+  const eyCenterY = 0.150;
+  const eyHalfSep = 0.228;
   const dy = wy - eyCenterY;
-  if (Math.abs(dy) > 0.34) return;
+  if (dy > 0.32 || dy < -0.54) return;
+
+  // Hollow nose bridge, gaunt motionless cheeks, and a TAUT, KNOWING STALKER SMILE creeping across the lower face in the last second!
+  let faceGhost = 0;
+  let smileMask = 0;
+  let smileGlint = 0;
+  let smileRed = 0;
+  if (dy < -0.01 && Math.abs(wx) < 0.42) {
+    // Gaunt vertical nose-bridge highlight + cold nose tip & shadowed nostrils
+    const noseLine =
+      Math.exp(-Math.pow(wx / 0.015, 2)) *
+      smoothstep(-0.155, -0.04, dy) *
+      smoothstep(0.04, -0.05, dy) *
+      0.19;
+    const noseTip =
+      Math.exp(-Math.pow(wx / 0.025, 2)) *
+      Math.exp(-Math.pow((dy + 0.145) / 0.016, 2)) *
+      0.14;
+    const nostrils =
+      Math.exp(-Math.pow((Math.abs(wx) - 0.035) / 0.012, 2)) *
+      Math.exp(-Math.pow((dy + 0.158) / 0.009, 2)) *
+      0.10;
+
+    // Gaunt, cold, NON-Duchenne cheekbones — upper face stays unnervingly still while ONLY the mouth stretches!
+    const cheekBone =
+      Math.exp(-Math.pow((Math.abs(wx) - 0.228) / 0.056, 2)) *
+      Math.exp(-Math.pow((dy + 0.128) / 0.032, 2)) *
+      0.17;
+
+    // Subtle taut chin contour beneath the stretched lower lip
+    const chinHint =
+      Math.exp(-Math.pow(wx / 0.072, 2)) *
+      Math.exp(-Math.pow((dy + 0.375) / 0.020, 2)) *
+      (0.09 + 0.06 * state.smileOpen);
+
+    faceGhost = (noseLine + noseTip + nostrils + cheekBone + chinHint) * state.eyesPresence;
+
+    // PREDATORY STALKER SMILE (sociopathic / non-Duchenne):
+    //   - Completely flat, thin, deadpan closed mouth while eyes stare (sm = 0)
+    //   - In the final second (sm -> 1), thin bloodless lips pull tautly outward into a flat-centered,
+    //     subtly asymmetric knowing smile (right corner hooks slightly higher & sharper), with tight
+    //     clenched teeth barely gleaming through the narrow stretched parting and deep pinched corner creases!
+    const sm = state.smileOpen;
+    if (dy < -0.14 && dy > -0.42) {
+      // Subtle real-human asymmetry: right side stretches a touch wider & hooks slightly higher ("I see you")
+      const sideBias = wx >= 0 ? 1.05 : 0.95;
+      const halfW = mix(0.132, 0.244, sm) * sideBias;
+      const absX = Math.abs(wx);
+      const nxM = absX / halfW;
+
+      // Flat, controlled, tense across the middle — then deliberately hooked upward at the pulled corners!
+      const hookLift = Math.pow(nxM, 2.35) * mix(0.002, 0.066, sm);
+      const asymTilt = wx * 0.044 * sm;
+      const mouthBaseY = -0.272;
+      const seamY = mouthBaseY + hookLift + asymTilt;
+
+      if (nxM < 1.32) {
+        const arch = Math.max(0, 1 - nxM * nxM);
+        // Very tight, clenched parting (thin slit — NOT a big open friendly laugh!):
+        // lips stay pressed nearly shut until sm > 0.25, then pull tightly over clenched upper teeth
+        const partT = smoothstep(0.22, 0.95, sm);
+        const halfGap = mix(0.002, 0.017, partT) * Math.pow(arch, 0.65);
+        const cupidDip = -0.004 * Math.exp(-Math.pow(wx / 0.026, 2)) * arch;
+        const upperY = seamY + halfGap * 0.78 + cupidDip;
+        const lowerY = seamY - halfGap * 1.05;
+
+        // Sharp, pinched tension creases & parenthesis folds carved tightly around the pulled mouth corners
+        if (sm > 0.08) {
+          const cornerX = halfW + 0.010;
+          const cornerY = mouthBaseY + mix(0.002, 0.066, sm) + (wx >= 0 ? 1 : -1) * halfW * 0.044 * sm;
+          // Deep shadowed pocket dimple dug right into the hooked corner of the mouth
+          const dimpleDist2 = Math.pow((absX - (halfW - 0.004)) / 0.018, 2) + Math.pow((dy - cornerY) / 0.016, 2);
+          if (dimpleDist2 < 2.2) {
+            smileMask = Math.max(smileMask, Math.exp(-dimpleDist2 * 1.4) * 0.85 * sm);
+          }
+          // Taut, razor-clean lit skin fold curving tightly around the outer corner & up toward the hollow cheek
+          const foldCurveX = cornerX + 0.012 + Math.pow(Math.max(0, dy - cornerY), 1.4) * 0.35 - Math.max(0, cornerY - dy) * 0.22;
+          const tensionFold =
+            Math.exp(-Math.pow((absX - foldCurveX) / 0.013, 2)) *
+            Math.exp(-Math.pow((dy - (cornerY + 0.022)) / 0.062, 2)) *
+            0.34 *
+            sm;
+          faceGhost = Math.max(faceGhost, tensionFold * state.eyesPresence);
+        }
+
+        if (nxM < 1.02) {
+          const widthFade = smoothstep(1.02, 0.72, nxM);
+
+          // Thin, stretched, bloodless upper & lower lip edges pulled tight across the jaw
+          const upperEdge =
+            Math.exp(-Math.pow((dy - (upperY + 0.009)) / 0.0085, 2)) *
+            widthFade *
+            mix(0.18, 0.38, sm);
+          const lowerEdge =
+            Math.exp(-Math.pow((dy - (lowerY - 0.010)) / 0.0095, 2)) *
+            widthFade *
+            mix(0.22, 0.44, sm);
+          // Crisp cold highlight along the tense lower lip ridge
+          const lowerHighlight =
+            Math.exp(-Math.pow((dy - (lowerY - 0.010)) / 0.006, 2)) *
+            Math.exp(-Math.pow(wx / 0.12, 2)) *
+            mix(0.08, 0.18, sm);
+
+          const lipVal = (upperEdge + lowerEdge + lowerHighlight) * state.eyesPresence;
+          faceGhost = Math.max(faceGhost, lipVal);
+          smileRed = Math.max(smileRed, (upperEdge + lowerEdge) * 0.26 * state.eyesPresence);
+
+          // Razor-dark mouth seam & narrow clenched-teeth gleam right between the stretched thin lips
+          if (dy <= upperY + 0.003 && dy >= lowerY - 0.003 && nxM < 0.98) {
+            const innerFade = smoothstep(0.98, 0.70, nxM);
+            smileMask = Math.max(smileMask, 0.96 * innerFade * state.eyesPresence);
+
+            if (partT > 0.05 && dy < upperY && dy > lowerY && nxM < 0.88) {
+              // Tight, pale clenched teeth glinting coldly inside the narrow stretched lip slit!
+              const tV = (dy - lowerY) / Math.max(0.002, upperY - lowerY);
+              const teethWidthFade = smoothstep(0.88, 0.26, nxM);
+              // Fine, realistic human teeth rhythm (tight, even, NOT monster fangs!)
+              const toothPhase = wx * (78.0 + absX * 36.0);
+              const toothSlit = 0.48 + 0.52 * smoothstep(0.10, 0.46, 0.5 + 0.5 * Math.cos(toothPhase));
+              // Thin dark shadow under upper lip & crisp clenched edge
+              const vertProfile = smoothstep(0.0, 0.28, tV) * smoothstep(1.0, 0.68, tV);
+              const clenchedTeeth = (0.68 * toothSlit) * vertProfile * teethWidthFade * partT;
+
+              // Subtle cold wet gleam right on the central clenched teeth
+              const wetGlint =
+                absX < 0.11
+                  ? toothSlit * vertProfile * Math.exp(-Math.pow(wx / 0.095, 2)) * 0.16 * partT
+                  : 0;
+
+              faceGhost = Math.max(faceGhost * 0.12, clenchedTeeth * state.eyesPresence);
+              smileGlint = wetGlint * state.eyesPresence;
+            } else {
+              // Deep dark closed-lip seam line cutting cleanly across the pale taut lips
+              faceGhost *= 0.18;
+            }
+          }
+        }
+      }
+    }
+  }
 
   // Mirror across X to evaluate left & right eyes identically
   const sx = Math.abs(wx) - eyHalfSep;
   const sideSign = wx < 0 ? -1 : 1;
-  if (Math.abs(sx) > 0.28) return;
+  if (Math.abs(sx) > 0.28 || dy < -0.22) {
+    out[0] = faceGhost;
+    out[1] = smileGlint;
+    out[2] = smileMask;
+    out[3] = smileRed;
+    return;
+  }
 
-  // 1. Deep cavernous dark orbital sockets & fiercely predatory V-slanted demonic brows!
-  const sockD = (sx * sx) / (0.22 * 0.22) + ((dy + 0.01) * (dy + 0.01)) / (0.145 * 0.145);
-  const darkSocket = sockD < 2.0 ? Math.exp(-sockD * 1.35) * state.eyesPresence : 0;
+  // 1. Deep, sleepless, gaunt bruised orbital hollows & menacing lowered Kubrick-stare brow!
+  const sockD = (sx * sx) / (0.215 * 0.215) + ((dy + 0.014) * (dy + 0.014)) / (0.148 * 0.148);
+  const darkSocket = sockD < 2.1 ? Math.exp(-sockD * 1.25) * state.eyesPresence : 0;
 
-  // Sharp horned/V-slanted demonic brow: slashes steeply down toward the nose bridge and flares menacingly outward
-  const browY = 0.086 + sx * 0.48 - sx * sx * 0.36;
-  const browArc = Math.exp(-Math.pow((dy - browY) / 0.020, 2)) * Math.exp(-Math.pow((sx - 0.01) / 0.19, 2));
-  // Tense lower-socket rim + sharp twin vertical glabellar frown ridges + clenched nose-bridge scrunch
-  const lowerBag = Math.exp(-Math.pow((dy + 0.056 - sx * sx * 0.45) / 0.016, 2)) * Math.exp(-sx * sx * 22.0);
+  // Low, tense predatory brow pressing down toward the nose bridge (subtle menace, NOT cartoon horns)
+  const browY = 0.070 + sx * 0.24 - sx * sx * 0.34;
+  const browArc = Math.exp(-Math.pow((dy - browY) / 0.017, 2)) * Math.exp(-Math.pow((sx - 0.01) / 0.19, 2));
+  // Pronounced sleepless hollowed under-eye bags + sharp taut frown furrow between the brows
+  const lowerBag = Math.exp(-Math.pow((dy + 0.062 - sx * sx * 0.48) / 0.016, 2)) * Math.exp(-sx * sx * 18.0);
   const frownCrease =
-    Math.exp(-Math.pow((Math.abs(wx) - 0.036) / 0.010, 2)) *
-    Math.exp(-Math.pow((dy - 0.072) / 0.052, 2));
-  const noseScrunch =
-    Math.exp(-Math.pow(wx / 0.044, 2)) *
-    Math.exp(-Math.pow((dy - 0.026) / 0.011, 2));
+    Math.exp(-Math.pow((Math.abs(wx) - 0.032) / 0.009, 2)) *
+    Math.exp(-Math.pow((dy - 0.056) / 0.048, 2));
   const ghostBone =
-    (browArc * 0.44 + lowerBag * 0.20 + frownCrease * 0.36 + noseScrunch * 0.26) * state.eyesPresence;
+    Math.max(faceGhost, (browArc * 0.34 + lowerBag * 0.22 + frownCrease * 0.30) * state.eyesPresence);
 
-  // 2. Predatory demonic eye aperture (sharp inward V-slant + blackened veined sclera + blazing crimson-ember iris + razor vertical slit pupil!)
-  const innerTilt = sx * 0.24; // Steep demonic V-slant cutting downward toward the nose bridge
-  const eyeW = 0.168;
+  // 2. Unhinged, sleepless stalker stare (Sanpaku horror):
+  //    - Wide exposed cold pale sclera around & beneath a small sunken iris
+  //    - Heavy tense upper lid pressing right over the top edge of the iris
+  //    - Lifeless pale-ash iris framed by a stark black limbal ring & whisper of dark blood shadow
+  //    - Unnaturally tight, razor-small pitch-black pinpoint-vertical pupil (ZERO cute puppy-eye roundness!)
+  const innerTilt = sx * 0.11;
+  const eyeW = 0.162;
   const nx = sx / eyeW;
   let eyeLum = ghostBone;
   let glint = 0;
@@ -562,68 +713,70 @@ function evalScaryEyes(
 
   if (Math.abs(nx) < 1.0) {
     const arch = 1 - nx * nx;
-    const angryPress = smoothstep(0.11, -0.16, sx) * 0.024;
-    const upperY = 0.058 * Math.pow(arch, 0.62) + innerTilt - angryPress;
-    const lowerY = -0.038 * Math.pow(arch, 0.78) + innerTilt * 0.42;
+    const innerPress = smoothstep(0.09, -0.14, sx) * 0.014;
+    const upperY = 0.044 * Math.pow(arch, 0.56) + innerTilt - innerPress;
+    // Slightly pulled-down lower lid exposing cold white beneath the iris (classic Sanpaku terror!)
+    const lowerY = -0.050 * Math.pow(arch, 0.72) + innerTilt * 0.30;
 
     if (dy < upperY && dy > lowerY) {
-      const topFade = smoothstep(upperY, upperY - 0.011, dy);
-      const botFade = smoothstep(lowerY, lowerY + 0.009, dy);
-      const cornerFade = smoothstep(1.0, 0.70, Math.abs(nx));
-      const lidShadow = 0.42 + 0.58 * smoothstep(upperY, upperY - 0.020, dy);
+      const topFade = smoothstep(upperY, upperY - 0.009, dy);
+      const botFade = smoothstep(lowerY, lowerY + 0.008, dy);
+      const cornerFade = smoothstep(1.0, 0.68, Math.abs(nx));
+      // Heavy overhanging shadow from the lowered brow
+      const lidShadow = 0.24 + 0.76 * smoothstep(upperY, upperY - 0.022, dy);
 
       const ix = wx - (sideSign * eyHalfSep + state.eyeGazeX);
-      const iy = dy - state.eyeGazeY;
+      // Slight upward-locked gaze from beneath lowered brow (Kubrick stare!)
+      const iy = dy - (state.eyeGazeY + 0.006);
       const rIris = Math.sqrt(ix * ix + iy * iy);
 
-      const irisRadius = 0.060;
-      // Razor-sharp pitch-black vertical demonic slit pupil slicing full height through the blazing iris!
-      const slitNorm = (ix * ix) / (0.011 * 0.011) + (iy * iy) / (0.056 * 0.056);
+      const irisRadius = 0.045;
+      // Tiny, razor-pinched pitch-black pinpoint-vertical pupil (cold, predatory, unmistakably uncanny!)
+      const pupilNorm = (ix * ix) / (0.0092 * 0.0092) + (iy * iy) / (0.0255 * 0.0255);
 
       let eyeballVal: number;
       if (rIris > irisRadius) {
-        // Blackened abyssal demon sclera with creeping crimson veins radiating from shadowed corners
-        const veinAng = Math.atan2(iy, ix);
-        const veins = Math.pow(Math.abs(Math.sin(veinAng * 9.0 + rIris * 42.0)), 5.0);
-        const cornerBlood = smoothstep(0.30, 0.92, Math.abs(nx));
-        eyeballVal = (0.10 + 0.22 * veins * (0.45 + 0.55 * cornerBlood)) * cornerFade * lidShadow;
-        eyeRed = (0.68 + 0.32 * veins) * topFade * botFade * state.eyesPresence;
-      } else if (slitNorm > 1.0) {
-        // Incandescent burning crimson-ember iris with radial striations & molten fire edge around the vertical slit
+        // Stark cold sleepless pale-grey sclera with bruised shadowed corners & faint bloodshot threads
+        const cornerShadow = 0.26 + 0.74 * smoothstep(0.95, 0.22, Math.abs(nx));
+        const veins = Math.pow(Math.abs(Math.sin(Math.atan2(iy, ix) * 9.0 + rIris * 44.0)), 6.0);
+        const cornerBlood = smoothstep(0.36, 0.92, Math.abs(nx));
+        eyeballVal = (0.58 * cornerShadow + 0.12 * veins * cornerBlood) * cornerFade * lidShadow;
+        eyeRed = (0.12 + 0.36 * veins * cornerBlood) * topFade * botFade * state.eyesPresence;
+      } else if (pupilNorm > 1.0) {
+        // Stark dark outer limbal ring enclosing a dead, pale-ash / cold-oxblood ring staring around the tiny black pinpoint!
         const tIris = rIris / irisRadius;
         const radAngle = Math.atan2(iy, ix);
-        const stria = 0.74 + 0.26 * Math.sin(radAngle * 14.0 + Math.sin(tIris * 8.0) * 1.4);
-        const limbalDark = smoothstep(1.0, 0.72, tIris);
-        const slitEdgeFire = Math.exp(-Math.max(0, slitNorm - 1.0) * 1.2) * 0.45;
-        const glow = (0.72 + 0.44 * stria * limbalDark + slitEdgeFire) * lidShadow;
-        eyeballVal = Math.min(1.22, glow);
-        eyeRed = (0.96 + slitEdgeFire * 0.72) * topFade * botFade * state.eyesPresence;
+        const stria = 0.72 + 0.28 * Math.sin(radAngle * 14.0 + tIris * 6.0);
+        const outerBlackRing = smoothstep(1.0, 0.76, tIris);
+        const innerFire = Math.exp(-Math.max(0, pupilNorm - 1.0) * 1.3) * 0.24;
+        eyeballVal = (0.08 + 0.34 * stria * outerBlackRing + innerFire) * lidShadow;
+        eyeRed = (0.46 + innerFire * 1.15) * topFade * botFade * state.eyesPresence;
       } else {
-        // Pitch-black abyssal vertical slit pupil
-        eyeballVal = 0.002;
+        // Razor-small void-black pinpoint pupil locked straight onto the viewer
+        eyeballVal = 0.001;
         eyeRed = 0;
       }
 
-      // Cold tiny specular glint pinned right beside the upper edge of the dark slit pupil
-      const gx = ix + 0.016;
-      const gy = iy - 0.013;
+      // Single cold, needle-tiny dead reflection (NOT a glossy cute anime catchlight!)
+      const gx = ix + 0.011;
+      const gy = iy - 0.008;
       const gDist2 = gx * gx + gy * gy;
-      if (gDist2 < 0.00044) {
-        glint = Math.exp(-gDist2 / 0.00014) * topFade * state.eyesPresence;
+      if (gDist2 < 0.00014) {
+        glint = Math.exp(-gDist2 / 0.000042) * 0.58 * topFade * state.eyesPresence;
       }
 
-      eyeLum = Math.max(ghostBone * 0.28, eyeballVal * topFade * botFade * state.eyesPresence);
+      eyeLum = Math.max(ghostBone * 0.22, eyeballVal * topFade * botFade * state.eyesPresence);
     } else {
-      // Sharp taut upper-eyelid tension ridge right above the angry slashing lid
-      const lidCrease = Math.exp(-Math.pow((dy - (upperY + 0.011)) / 0.007, 2)) * arch;
-      eyeLum = Math.max(0, ghostBone + lidCrease * 0.30 * state.eyesPresence);
+      // Tense upper-eyelid shadow crease
+      const lidCrease = Math.exp(-Math.pow((dy - (upperY + 0.009)) / 0.006, 2)) * arch;
+      eyeLum = Math.max(0, ghostBone + lidCrease * 0.24 * state.eyesPresence);
     }
   }
 
   out[0] = eyeLum;
-  out[1] = glint;
-  out[2] = darkSocket;
-  out[3] = eyeRed;
+  out[1] = Math.max(glint, smileGlint);
+  out[2] = Math.max(darkSocket, smileMask);
+  out[3] = Math.max(eyeRed, smileRed);
 }
 
 const _handTmp = new Float32Array(3);
@@ -884,12 +1037,11 @@ export function renderFogGlassFrame(frameIndex: number): AsciiFrame {
       let cb = totalLum * mix(0.94, 0.85, warmTouch) + icyGlint * 0.26;
 
       if (eerieEyeTint > 0.02) {
-        const redTouch = clamp(eyeRed * (1 - eyeGlint * 0.85), 0, 1.0);
-        const emberCore = clamp((eyeRed - 0.95) * 3.0 * (1 - eyeGlint * 0.85), 0, 1.0);
-        // Ash-pale demonic brow ridges + blazing blood-crimson iris + molten sulfur-amber ring hugging the black slit!
-        const eyeR = totalLum * mix(0.84, 1.24, redTouch) + emberCore * 0.22 + eyeGlint * 0.30;
-        const eyeG = totalLum * mix(0.84, 0.14, redTouch) + emberCore * 0.38 + eyeGlint * 0.30;
-        const eyeB = totalLum * mix(0.88, 0.09, redTouch) + emberCore * 0.05 + eyeGlint * 0.32;
+        const redTouch = clamp(eyeRed * 0.92 * (1 - eyeGlint * 0.90), 0, 0.76);
+        // Sickly cold dead-ash sclera + subtle dark blood-rust undertone inside the iris + needle-cold reflection
+        const eyeR = totalLum * mix(0.82, 1.08, redTouch) + eyeGlint * 0.26;
+        const eyeG = totalLum * mix(0.86, 0.34, redTouch) + eyeGlint * 0.28;
+        const eyeB = totalLum * mix(0.90, 0.32, redTouch) + eyeGlint * 0.30;
         cr = mix(cr, eyeR, eerieEyeTint);
         cg = mix(cg, eyeG, eerieEyeTint);
         cb = mix(cb, eyeB, eerieEyeTint);
@@ -908,8 +1060,8 @@ export function renderFogGlassFrame(frameIndex: number): AsciiFrame {
         eyesTotal > 0.06;
 
       let code: number;
-      if (eyeGlint > 0.35) {
-        code = 64; // Razor-bright '@' cornea catchlight glint!
+      if (eyeGlint > 0.30) {
+        code = 42; // Cold pinprick '*' wet reflection (sinister, never a glossy cartoon sparkle!)
       } else if (!isCrispDetail && fog > 0.22) {
         const fIdx = Math.min(FOG_GLYPHS.length - 1, Math.max(1, Math.floor(totalLum * (FOG_GLYPHS.length * 1.9))));
         code = FOG_GLYPHS.charCodeAt(fIdx);

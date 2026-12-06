@@ -1,4 +1,4 @@
-import { SZ_TOTAL_FRAMES, evalBreathingDepthZ } from './scaleZoomFrames';
+import { SZ_TOTAL_FRAMES, evalBreathingDepthZ } from './channelMeta';
 import { connectSpatialMaster } from './spatialMaster';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {

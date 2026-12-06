@@ -1,9 +1,9 @@
 import { CELL_ASPECT, type AsciiFrame } from './frameTypes';
+import { SZ_BASE_FPS, SZ_TOTAL_FRAMES, evalBreathingDepthZ } from './channelMeta';
 
 export const SZ_COLS = 280;
 export const SZ_ROWS = 126;
-export const SZ_BASE_FPS = 30;
-export const SZ_TOTAL_FRAMES = 960; // 32.0s breathing cosmic-to-atomic closed loop: Milky Way -> Rainforest -> Leaf -> Stomata -> Plant Cell -> B-DNA -> Carbon-12 Nucleus -> Milky Way
+export { SZ_BASE_FPS, SZ_TOTAL_FRAMES, evalBreathingDepthZ };
 
 // Engraving-grade pure 7-bit ASCII shading ramp
 const SHADE_RAMP = " .'`^,:;-~=+*oxvunrczJCQO0#%W@";
@@ -11,75 +11,6 @@ const RAMP_LEN = SHADE_RAMP.length;
 
 const TAU = Math.PI * 2;
 const STAGE_SCALE_BASE = 9.0; // Apparent logarithmic expansion per stage step
-
-// Variable-tempo "breathing" keyframes [frame, depthZ]:
-// Linger gently on sacred landmarks (Milky Way, Earth, Leaf, Empty Atomic Void, Carbon-12 Nucleus)
-// and accelerate cleanly across the empty gulfs between scales.
-const ZOOM_KEYS: ReadonlyArray<readonly [number, number]> = [
-  [0, 0.0],
-  [72, 0.22], // Linger on Milky Way before drifting to Orion-Cygnus Spur
-  [145, 1.0], // Arrive at Solar System
-  [188, 1.24], // Linger on Keplerian planetary orbits
-  [248, 2.0], // Sweep past Pale Blue Dot onto Planet Earth
-  [302, 2.24], // Linger on sunlit Earth as clouds part over equatorial rainforest
-  [356, 3.0], // Descend into Rainforest Canopy & River
-  [418, 4.0], // Arrive at Sunlit Botanical Leaf
-  [460, 4.24], // Linger on glowing leaf veins
-  [516, 5.0], // Leaf Epidermis & Open Stoma
-  [576, 6.0], // Eukaryotic Plant Cell
-  [634, 7.0], // Right-Handed B-DNA
-  [686, 8.0], // Molecular Nucleobase Ring
-  [736, 9.0], // Quantum Carbon-12 Electron Cloud
-  [766, 9.48], // Rush past electron shells into the vast empty interior
-  [816, 9.62], // Breathless 1.7s empty-void gasp inside the atom (only pinpoint center!)
-  [858, 10.0], // Carbon-12 Nucleus blooms out of the pinpoint
-  [896, 10.06], // Reverent hold on trembling Carbon-12 Nucleus
-];
-
-// Precompute monotone Fritsch-Carlson cubic Hermite tangents for silky, zero-overshoot velocity curves
-const ZOOM_TANGENTS: number[] = (() => {
-  const n = ZOOM_KEYS.length;
-  const sec: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    sec.push((ZOOM_KEYS[i + 1][1] - ZOOM_KEYS[i][1]) / (ZOOM_KEYS[i + 1][0] - ZOOM_KEYS[i][0]));
-  }
-  const m = new Array<number>(n).fill(0);
-  m[0] = sec[0];
-  m[n - 1] = sec[n - 2];
-  for (let i = 1; i < n - 1; i++) {
-    const avg = 0.5 * (sec[i - 1] + sec[i]);
-    const cap = 2.6 * Math.min(sec[i - 1], sec[i]);
-    m[i] = Math.max(0, Math.min(avg, cap));
-  }
-  return m;
-})();
-
-export function evalBreathingDepthZ(frameIndex: number): number {
-  const last = ZOOM_KEYS.length - 1;
-  if (frameIndex <= ZOOM_KEYS[0][0]) return ZOOM_KEYS[0][1];
-  if (frameIndex >= ZOOM_KEYS[last][0]) return ZOOM_KEYS[last][1];
-  for (let i = 0; i < last; i++) {
-    const f0 = ZOOM_KEYS[i][0];
-    const f1 = ZOOM_KEYS[i + 1][0];
-    if (frameIndex <= f1) {
-      const h = f1 - f0;
-      const t = (frameIndex - f0) / h;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const h00 = 2 * t3 - 3 * t2 + 1;
-      const h10 = t3 - 2 * t2 + t;
-      const h01 = -2 * t3 + 3 * t2;
-      const h11 = t3 - t2;
-      return (
-        h00 * ZOOM_KEYS[i][1] +
-        h10 * h * ZOOM_TANGENTS[i] +
-        h01 * ZOOM_KEYS[i + 1][1] +
-        h11 * h * ZOOM_TANGENTS[i + 1]
-      );
-    }
-  }
-  return ZOOM_KEYS[last][1];
-}
 
 function hash2(x: number, y: number): number {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -630,33 +561,36 @@ function evalBotanicalLeaf(
   const bladeMask = smoothstep(halfW + 0.025, halfW - 0.022, absU);
   if (bladeMask <= 0.005) return;
 
-  // Central midrib tapering smoothly toward apex
-  const midW = 0.022 * (1 - t * 0.68) + 0.004;
-  const midrib = Math.exp(-((u / midW) ** 2)) * 0.95;
+  // Central midrib tapering smoothly toward apex (crisp sculptural luminous spine)
+  const midW = 0.028 * (1 - t * 0.62) + 0.007;
+  const midrib = Math.exp(-((u / midW) ** 2)) * 1.55;
 
   // Curved pinnate lateral veins branching upward from midrib at ~48 degrees
   const veinPhase = (v - absU * 0.72 - absU * absU * 0.45) * 26.0;
   const latWave = Math.abs(Math.sin(veinPhase));
-  const latVein = Math.exp(-latWave * 16.0) * smoothstep(0.01, 0.06, absU) * (1 - (absU / (halfW + 0.05)) * 0.35) * 0.70;
+  const latVein =
+    Math.exp(-latWave * 11.5) * smoothstep(0.008, 0.055, absU) * (1 - (absU / (halfW + 0.05)) * 0.30) * 1.25;
 
-  // Fine tertiary reticulate vein network across the green blade
-  const mesh1 = Math.abs(Math.sin((u * 38.0 + v * 26.0) + fbm2(u * 10, v * 10) * 1.4));
-  const mesh2 = Math.abs(Math.sin((u * 24.0 - v * 42.0) - fbm2(u * 10 + 4, v * 10 + 4) * 1.4));
-  const fineVein = (Math.exp(-mesh1 * 12.0) + Math.exp(-mesh2 * 12.0)) * 0.24;
+  // Crisp tertiary reticulate vein lace across dark chlorophyll pockets
+  const mesh1 = Math.abs(Math.sin(u * 38.0 + v * 26.0 + fbm2(u * 10, v * 10) * 1.4));
+  const mesh2 = Math.abs(Math.sin(u * 24.0 - v * 42.0 - fbm2(u * 10 + 4, v * 10 + 4) * 1.4));
+  const fineVein = (Math.exp(-mesh1 * 9.5) + Math.exp(-mesh2 * 9.5)) * 0.62;
 
-  // Backlit sunlit leaf translucency (warm golden-chartreuse glow through chlorophyll blade)
-  const sunGrad = 0.56 + 0.34 * Math.exp(-((u - 0.14) ** 2 + (v + 0.04) ** 2) * 1.5);
-  const edgeRim = Math.exp(-Math.pow((halfW - absU) / 0.03, 2)) * 0.42;
-  const veinTotal = Math.min(1.1, midrib + latVein + fineVein);
+  // Dark-field sunlit translucency: velvety dark-emerald lamina pockets so veins & serrated margin gleam!
+  const sunDapple =
+    smoothstep(0.30, 0.84, fbm2(u * 5.2 + 1.4, v * 5.2 - 0.8)) *
+    Math.exp(-((u - 0.12) ** 2 + (v + 0.04) ** 2) * 1.20);
+  const edgeRim = Math.exp(-Math.pow((halfW - absU) / 0.030, 2)) * 1.05;
+  const veinTotal = Math.min(1.85, midrib + latVein + fineVein);
 
-  const lr = (0.14 * sunGrad + veinTotal * 0.48 + edgeRim * 0.30) * bladeMask;
-  const lg = (0.58 * sunGrad + veinTotal * 0.54 + edgeRim * 0.62) * bladeMask;
-  const lb = (0.16 * sunGrad + veinTotal * 0.16 + edgeRim * 0.16) * bladeMask;
+  const lr = (0.04 * sunDapple + veinTotal * 0.88 + edgeRim * 0.64) * bladeMask;
+  const lg = (0.16 * sunDapple + veinTotal * 1.46 + edgeRim * 1.26) * bladeMask;
+  const lb = (0.04 * sunDapple + veinTotal * 0.36 + edgeRim * 0.32) * bladeMask;
 
   out.r += lr * weight;
   out.g += lg * weight;
   out.b += lb * weight;
-  if (veinTotal > 0.38 && veinTotal < 0.78) out.hint = 2;
+  if (veinTotal > 0.35 && veinTotal < 0.95) out.hint = 2;
 }
 
 // ============================================================================
@@ -677,17 +611,18 @@ function evalLeafEpidermis(
   const r2 = ex * ex + ey * ey;
   if (r2 > 2.2 * 2.2) return;
 
-  // Jigsaw-puzzle undulating anticlinal cell walls of leaf epidermis
+  // Sharp, high-contrast undulating jigsaw anticlinal cell walls of leaf epidermis
   const wx = ex * 3.8 + 0.28 * Math.sin(ey * 7.4 + 0.6);
   const wy = ey * 3.8 + 0.28 * Math.sin(ex * 7.4 - 0.8);
   const wallWave = Math.abs(Math.sin(wx * Math.PI) * Math.sin(wy * Math.PI));
-  const cellWall = Math.exp(-wallWave * 11.5) * 0.72;
+  const cellWall = Math.exp(-wallWave * 10.5) * 1.45;
 
-  // Translucent dark-emerald epidermal pavement cell interior so bright jigsaw walls & guard cells pop
+  // Deep dark-emerald negative space inside pavement cells so bright jigsaw walls & guard cells pop cleanly
   const tex = fbm2(ex * 6.5 + 2.3, ey * 6.5 - 1.7);
-  let er = (0.03 + 0.05 * tex) + cellWall * 0.38;
-  let eg = (0.10 + 0.12 * tex) + cellWall * 0.76;
-  let eb = (0.05 + 0.06 * tex) + cellWall * 0.26;
+  const interior = smoothstep(0.52, 0.90, tex) * 0.08;
+  let er = interior * 0.34 + cellWall * 0.78;
+  let eg = interior * 1.05 + cellWall * 1.44;
+  let eb = interior * 0.42 + cellWall * 0.40;
 
   // Hero stoma at (0,0) plus 4 surrounding stomata across the epidermis
   const stomata: ReadonlyArray<{ x: number; y: number; s: number; rot: number }> = [
@@ -718,30 +653,30 @@ function evalLeafEpidermis(
 
     if (poreEll < 1.0) {
       // Pitch-dark recessed stomatal pore opening straight into the interior mesophyll chamber!
-      const rim = Math.pow(poreEll, 2.2);
+      const rim = Math.pow(poreEll, 3.0);
       er = rim * 0.06;
-      eg = rim * 0.16;
-      eb = rim * 0.08;
+      eg = rim * 0.18;
+      eb = rim * 0.07;
       inPore = true;
     } else if (outerEll < 1.12) {
-      // Plump kidney-shaped guard cells (upper & lower lips separated at left/right poles)
-      const rim = Math.exp(-Math.pow((Math.sqrt(outerEll) - 0.82) / 0.24, 2));
+      // Plump luminous kidney-shaped guard cells (upper & lower lips separated at left/right poles)
+      const rim = Math.exp(-Math.pow((Math.sqrt(outerEll) - 0.80) / 0.22, 2));
       const lipSplit = smoothstep(0.0, 0.055, Math.abs(sy));
-      const guard = rim * (0.45 + 0.55 * lipSplit) * smoothstep(1.12, 0.85, outerEll);
-      // Guard cells contain tiny bright green chloroplasts!
-      const chloDot = Math.pow(Math.max(0, Math.sin(sx * 48.0) * Math.cos(sy * 48.0)), 4.0) * guard * 0.55;
-      er = er * (1 - guard * 0.75) + (guard * 0.44 + chloDot * 0.35);
-      eg = eg * (1 - guard * 0.75) + (guard * 1.0 + chloDot * 0.55);
-      eb = eb * (1 - guard * 0.75) + (guard * 0.36 + chloDot * 0.14);
-      if (guard > 0.35) out.hint = 2;
+      const guard = rim * (0.48 + 0.52 * lipSplit) * smoothstep(1.12, 0.84, outerEll);
+      // Guard cells contain bright emerald-gold chloroplasts!
+      const chloDot = Math.pow(Math.max(0, Math.sin(sx * 48.0) * Math.cos(sy * 48.0)), 4.0) * guard * 0.85;
+      er = er * (1 - guard * 0.85) + (guard * 0.82 + chloDot * 0.62);
+      eg = eg * (1 - guard * 0.85) + (guard * 1.66 + chloDot * 0.82);
+      eb = eb * (1 - guard * 0.85) + (guard * 0.46 + chloDot * 0.22);
+      if (guard > 0.30) out.hint = 2;
     }
   }
 
-  const vig = Math.exp(-r2 * 0.44);
+  const vig = Math.exp(-r2 * 0.48);
   out.r += er * vig * weight;
   out.g += eg * vig * weight;
   out.b += eb * vig * weight;
-  if (!inPore && cellWall > 0.34) out.hint = 2;
+  if (!inPore && cellWall > 0.30) out.hint = 2;
 }
 
 // ============================================================================
