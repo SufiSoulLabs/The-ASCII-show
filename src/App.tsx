@@ -28,6 +28,7 @@ import { ScaleZoomAudioEngine } from './scaleZoomAudio';
 import { AbyssAudioEngine } from './abyssAudio';
 import { AuroraAudioEngine } from './auroraAudio';
 import { CHANNELS } from './channels';
+import { computeAutonomicBreath } from './spatialMaster';
 
 const STAGE_BG = '#040508';
 
@@ -148,6 +149,8 @@ interface WebGLRendererState {
   uGridSize: WebGLUniformLocation | null;
   uSceneEnergy: WebGLUniformLocation | null;
   uFrameSeed: WebGLUniformLocation | null;
+  uBreath: WebGLUniformLocation | null;
+  uStillness: WebGLUniformLocation | null;
   drawCounter: number;
   cellRgba: Uint8Array;
   cssWidth: number;
@@ -204,6 +207,8 @@ uniform ivec2 uCellSize;
 uniform ivec2 uGridSize;
 uniform float uSceneEnergy;
 uniform float uFrameSeed;
+uniform float uBreath;
+uniform float uStillness;
 out vec4 outColor;
 
 vec3 samplePeakHalo(int nc, int nr, vec2 fCell) {
@@ -223,13 +228,17 @@ void main() {
   int px = int(gl_FragCoord.x);
   int py = uTargetSize.y - 1 - int(gl_FragCoord.y);
 
+  // Subtle 0.1 Hz (4s rise / 6s release) autonomic breath wave (strictly silent on pure obsidian voids)
+  float breathSigned = uBreath - 0.5;
+  float breathScale = 1.0 + breathSigned * (0.045 + 0.030 * uStillness);
+
   // Dynamic midnight vignette that collapses cleanly to true obsidian #040508 during blackouts & deep voids
   vec2 uv = vec2(float(px), float(py)) / vec2(uTargetSize);
   vec2 d = (uv - vec2(0.47, 0.42)) * vec2(1.42, 1.32);
   float vig = clamp(1.0 - dot(d, d) * 2.1, 0.0, 1.0);
   vec3 obsidian = vec3(0.0157, 0.0196, 0.0314);
   vec3 midnightLift = vec3(0.0314, 0.0392, 0.0588);
-  vec3 bgSrgb = mix(obsidian, midnightLift, vig * vig * uSceneEnergy);
+  vec3 bgSrgb = mix(obsidian, midnightLift, clamp(vig * vig * uSceneEnergy * (1.0 + breathSigned * 0.12), 0.0, 1.0));
   vec3 bgLin = bgSrgb * bgSrgb;
 
   int ox = px - uPad.x;
@@ -272,6 +281,7 @@ void main() {
     haloLin += samplePeakHalo(col + 2, row, fCell);
     haloLin += samplePeakHalo(col, row - 2, fCell);
     haloLin += samplePeakHalo(col, row + 2, fCell);
+    haloLin *= 1.0 + breathSigned * (0.10 + 0.05 * uStillness);
   }
 
   vec3 baseLin = bgLin + haloLin;
@@ -293,15 +303,24 @@ void main() {
     outLin = mix(baseLin, glyphLin, a);
   }
 
+  // Separate lit content from obsidian backdrop so border pixels stay bit-exact #040508 with zero seam
+  vec3 litLin = max(vec3(0.0), outLin - bgLin);
   // Soft highlight-preserving shoulder above 0.74 linear: prevents bright colored cores from clipping to flat white
-  vec3 toneLin = outLin / (1.0 + max(vec3(0.0), outLin - 0.74) * 0.52);
+  vec3 toneLit = litLin / (1.0 + max(vec3(0.0), litLin - 0.74) * 0.52);
+  // Night-safety: restrain harsh 460-480nm pure-blue melanopsin peaks & soften blinding pure-white glare
+  float blueExcess = max(0.0, toneLit.b - max(toneLit.r, toneLit.g) * 0.90);
+  toneLit.b -= blueExcess * (0.18 + 0.08 * uStillness);
+  vec3 duskWhite = mix(vec3(1.0, 0.985, 0.948), vec3(1.0, 0.974, 0.920), uStillness);
+  float breathMul = mix(1.0, breathScale, smoothstep(0.0, 0.04, uSceneEnergy));
+  vec3 toneLin = bgLin + toneLit * duskWhite * (0.95 * breathMul);
   vec3 outSrgb = sqrt(clamp(toneLin, 0.0, 1.0));
 
-  // Whisper-subtle luminance-weighted 35mm cinema grain (drops to strictly 0 on true pitch-black blackouts)
+  // Slow, whisper-quiet cinema grain (updated 3x slower to avoid 30Hz micro-flicker; strictly 0 on pitch-black voids)
   if (uSceneEnergy > 0.002) {
     float gHash = fract(sin(dot(gl_FragCoord.xy + vec2(uFrameSeed * 17.3, uFrameSeed * 31.7), vec2(12.9898, 78.233))) * 43758.5453);
     float luma = dot(outSrgb, vec3(0.299, 0.587, 0.114));
-    float grain = (gHash - 0.5) * 0.021 * smoothstep(0.0, 0.04, uSceneEnergy) * (0.26 + 0.74 * smoothstep(0.0, 0.30, luma));
+    float quietAmp = 0.010 * (1.0 - 0.35 * uStillness);
+    float grain = (gHash - 0.5) * quietAmp * smoothstep(0.0, 0.04, uSceneEnergy) * (0.26 + 0.74 * smoothstep(0.0, 0.30, luma));
     outSrgb = clamp(outSrgb + vec3(grain), 0.0, 1.0);
   }
 
@@ -405,6 +424,8 @@ function initWebGL2Renderer(canvas: HTMLCanvasElement): WebGLRendererState | nul
     uGridSize: gl.getUniformLocation(program, 'uGridSize'),
     uSceneEnergy: gl.getUniformLocation(program, 'uSceneEnergy'),
     uFrameSeed: gl.getUniformLocation(program, 'uFrameSeed'),
+    uBreath: gl.getUniformLocation(program, 'uBreath'),
+    uStillness: gl.getUniformLocation(program, 'uStillness'),
     drawCounter: 0,
     cellRgba: new Uint8Array(0),
     cssWidth: 0,
@@ -475,7 +496,9 @@ function drawAsciiFrameCrisp(
   frame: AsciiFrame,
   cssWidth: number,
   cssHeight: number,
-  fontVersion: number
+  fontVersion: number,
+  breath: number,
+  stillness: number
 ) {
   if (cssWidth <= 0 || cssHeight <= 0) return;
 
@@ -606,7 +629,9 @@ function drawAsciiFrameCrisp(
 
     gl.useProgram(renderer.program);
     gl.uniform1f(renderer.uSceneEnergy, sceneEnergy);
-    gl.uniform1f(renderer.uFrameSeed, renderer.drawCounter);
+    gl.uniform1f(renderer.uFrameSeed, Math.floor(renderer.drawCounter / 3));
+    gl.uniform1f(renderer.uBreath, breath);
+    gl.uniform1f(renderer.uStillness, stillness);
     if (renderer.vao) gl.bindVertexArray(renderer.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return;
@@ -766,14 +791,14 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
   },
   5: {
     id: 5,
-    totalFrames: BR_TOTAL_FRAMES,
-    baseFps: BR_BASE_FPS,
+    totalFrames: AB_TOTAL_FRAMES,
+    baseFps: AB_BASE_FPS,
     useFrameWeight: false,
     defaultSoundOn: false,
     ariaLabel:
-      'Channel 5: Pure 7-bit ASCII first-person breathless descent beneath dark water looking up at the shrinking surface of air as your last bubbles escape, diaphragm spasms clench, and heartbeat-pulsing hypoxic tunnel vision closes through three blackouts until the heartbeat slows and fades into stillness and silence',
-    createWorker: () => new Worker(new URL('./breathlessWorker.ts', import.meta.url), { type: 'module' }),
-    createAudio: () => new BreathlessAudioEngine(),
+      'Channel 5: Pure 7-bit ASCII bioluminescent deep-sea abyss animation of a translucent 3D crown jellyfish pulsing in pitch-black ocean water with glowing electric-cyan radial canals, ruffled lavender oral arms, gossamer trailing tentacles, and startled bioluminescent plankton',
+    createWorker: () => new Worker(new URL('./abyssWorker.ts', import.meta.url), { type: 'module' }),
+    createAudio: () => new AbyssAudioEngine(),
   },
   6: {
     id: 6,
@@ -788,14 +813,14 @@ const CHANNEL_CONFIGS: Record<number, ChannelRuntimeConfig> = {
   },
   7: {
     id: 7,
-    totalFrames: AB_TOTAL_FRAMES,
-    baseFps: AB_BASE_FPS,
+    totalFrames: BR_TOTAL_FRAMES,
+    baseFps: BR_BASE_FPS,
     useFrameWeight: false,
     defaultSoundOn: false,
     ariaLabel:
-      'Channel 7: Pure 7-bit ASCII bioluminescent deep-sea abyss animation of a translucent 3D crown jellyfish pulsing in pitch-black ocean water with glowing electric-cyan radial canals, ruffled lavender oral arms, gossamer trailing tentacles, and startled bioluminescent plankton',
-    createWorker: () => new Worker(new URL('./abyssWorker.ts', import.meta.url), { type: 'module' }),
-    createAudio: () => new AbyssAudioEngine(),
+      'Channel 7: Pure 7-bit ASCII first-person breathless descent beneath dark water looking up at the shrinking surface of air as your last bubbles escape, diaphragm spasms clench, and heartbeat-pulsing hypoxic tunnel vision closes through three blackouts until the heartbeat slows and fades into stillness and silence',
+    createWorker: () => new Worker(new URL('./breathlessWorker.ts', import.meta.url), { type: 'module' }),
+    createAudio: () => new BreathlessAudioEngine(),
   },
   8: {
     id: 8,
@@ -817,6 +842,7 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [hasInteractedAudio, setHasInteractedAudio] = useState(false);
   const [hintDismissed, setHintDismissed] = useState(false);
+  const [isStill, setIsStill] = useState(false);
   const [tabHidden, setTabHidden] = useState(
     () => typeof document !== 'undefined' && document.hidden
   );
@@ -840,15 +866,17 @@ export default function App() {
   soundEnabledRef.current = soundEnabled;
   const tabHiddenRef = useRef(tabHidden);
   tabHiddenRef.current = tabHidden;
+  const isStillRef = useRef(false);
+  const stillnessRef = useRef(0);
 
   const cachesRef = useRef<Record<number, Array<AsciiFrame | undefined>>>({
     1: new Array(CH1_TOTAL_FRAMES),
     2: new Array(FG_TOTAL_FRAMES),
     3: new Array(SC_TOTAL_FRAMES),
     4: new Array(BH_TOTAL_FRAMES),
-    5: new Array(BR_TOTAL_FRAMES),
+    5: new Array(AB_TOTAL_FRAMES),
     6: new Array(SZ_TOTAL_FRAMES),
-    7: new Array(AB_TOTAL_FRAMES),
+    7: new Array(BR_TOTAL_FRAMES),
     8: new Array(AU_TOTAL_FRAMES),
   });
   const cachedCountsRef = useRef<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0 });
@@ -868,7 +896,9 @@ export default function App() {
       frame,
       stageSizeRef.current.width,
       stageSizeRef.current.height,
-      fontVersionRef.current
+      fontVersionRef.current,
+      computeAutonomicBreath(performance.now()),
+      stillnessRef.current
     );
   }, []);
 
@@ -956,9 +986,43 @@ export default function App() {
   // Let the quiet bottom sound invite fade away on its own if the viewer prefers silence
   useEffect(() => {
     if (soundEnabled || hasInteractedAudio) return;
-    const timer = window.setTimeout(() => setHintDismissed(true), 8500);
+    const timer = window.setTimeout(() => setHintDismissed(true), 6500);
     return () => window.clearTimeout(timer);
   }, [soundEnabled, hasInteractedAudio]);
+
+  // Zero-demand stillness reward: after 6.5s of no input, dissolve controls and settle visual warmth & breath
+  useEffect(() => {
+    let idleTimer = 0;
+    const scheduleStill = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        isStillRef.current = true;
+        setIsStill(true);
+      }, 6500);
+    };
+    const onActivity = () => {
+      if (isStillRef.current) {
+        isStillRef.current = false;
+        setIsStill(false);
+      }
+      scheduleStill();
+    };
+
+    scheduleStill();
+    window.addEventListener('pointermove', onActivity, { passive: true });
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    window.addEventListener('wheel', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity);
+    return () => {
+      window.clearTimeout(idleTimer);
+      window.removeEventListener('pointermove', onActivity);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('touchstart', onActivity);
+      window.removeEventListener('wheel', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
+  }, []);
 
   // Single active-channel worker pool with bounded memory:
   //   - Evicts inactive channels' frames (keeping frame 0 for instant zero-flash return) to cap RAM
@@ -1080,6 +1144,11 @@ export default function App() {
       lastTime = now;
       elapsed += dt;
 
+      // Smoothly ease stillness depth (settles over ~12s when idle, releases softly over ~1s on input)
+      const stillTarget = isStillRef.current ? 1 : 0;
+      const stillRate = stillTarget > stillnessRef.current ? 1 - Math.exp(-dt / 10000) : 1 - Math.exp(-dt / 900);
+      stillnessRef.current += (stillTarget - stillnessRef.current) * stillRate;
+
       const curIdx = cursorsRef.current[activeId] ?? 0;
       const curFrame = cache[curIdx];
       // Wait for frame 0 to arrive before advancing so channel entry never skips frame 0 or flashes stale content
@@ -1139,7 +1208,7 @@ export default function App() {
     };
   }, []);
 
-  // Whisper-quiet analog relay click + brief filtered static brush when switching channels with sound on
+  // Velvet-soft, warm low-passed pink air sigh on channel transitions (no percussive click or harsh static)
   const playTuneBrush = useCallback(() => {
     const AudioCtx =
       window.AudioContext ||
@@ -1156,45 +1225,38 @@ export default function App() {
     }
 
     const now = ctx.currentTime;
-
-    // 1. Brief 135ms bandpassed static whisper
-    const len = Math.floor(ctx.sampleRate * 0.14);
+    const dur = 0.58;
+    const len = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
     for (let i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
+      const w = Math.random() * 2 - 1;
+      b0 = 0.996 * b0 + w * 0.055;
+      b1 = 0.980 * b1 + w * 0.14;
+      b2 = 0.920 * b2 + w * 0.25;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2) * 0.48));
     }
+
     const src = ctx.createBufferSource();
     src.buffer = buf;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1150, now);
-    filter.Q.value = 1.4;
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(360, now);
+    filter.Q.value = 0.6;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.048, now + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.135);
+    gain.gain.linearRampToValueAtTime(0.016, now + 0.13);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur - 0.01);
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
     src.start(now);
-
-    // 2. Soft muted analog switch thump (175Hz -> 90Hz over 24ms)
-    const osc = ctx.createOscillator();
-    const og = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(175, now);
-    osc.frequency.exponentialRampToValueAtTime(90, now + 0.024);
-    og.gain.setValueAtTime(0.0001, now);
-    og.gain.linearRampToValueAtTime(0.032, now + 0.004);
-    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
-    osc.connect(og);
-    og.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.03);
   }, []);
 
   // Route audio cleanly to the active (or incoming during tune dip) channel and silence inactive channels or hidden tabs
@@ -1246,7 +1308,7 @@ export default function App() {
       }
       syncAudioEngines(nextId, willHaveSound, tabHiddenRef.current);
 
-      // Brief ~180ms analog channel-tune dip through #040508 black, always starting the incoming channel from frame 0
+      // Smooth ~1.1s velvet cinema cross-dip through #040508 black, always starting the incoming channel from frame 0
       setPendingChannelIndex(nextIndex);
       setTuningDip(true);
 
@@ -1255,14 +1317,14 @@ export default function App() {
         setActiveChannelIndex(nextIndex);
         setPendingChannelIndex(null);
 
-        // Reveal after the brief black dip only if frame 0 is already cached; otherwise onMessage reveals the instant frame 0 paints
+        // Reveal gently if frame 0 is already cached; otherwise onMessage reveals once frame 0 paints
         if (cachesRef.current[nextId]?.[0]) {
           const revealTimer = window.setTimeout(() => {
             setTuningDip(false);
-          }, 28);
+          }, 60);
           tuneTimersRef.current.push(revealTimer);
         }
-      }, 88);
+      }, 420);
       tuneTimersRef.current.push(swapTimer);
     },
     [activeChannelIndex, pendingChannelIndex, playTuneBrush, syncAudioEngines]
@@ -1309,7 +1371,7 @@ export default function App() {
       <canvas
         ref={canvasRef}
         className={`block select-none transition-opacity ${
-          tuningDip ? 'opacity-0 duration-75' : 'opacity-100 duration-150'
+          tuningDip ? 'opacity-0 duration-500 ease-out' : 'opacity-100 duration-700 ease-in-out'
         }`}
       />
 
@@ -1317,7 +1379,9 @@ export default function App() {
         <nav
           aria-label="Channels"
           onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1 p-1 rounded-lg border border-white/[0.12] bg-[#040508]/65 backdrop-blur-sm opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300 min-w-0 overflow-x-auto"
+          className={`pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1 p-1 rounded-lg border border-white/[0.12] bg-[#040508]/65 backdrop-blur-sm hover:opacity-100 focus-within:opacity-100 transition-opacity duration-1000 ease-in-out min-w-0 overflow-x-auto ${
+            isStill ? 'opacity-0' : 'opacity-45'
+          }`}
         >
           {CHANNELS.map((ch, idx) => {
             const isActive = idx === (pendingChannelIndex ?? activeChannelIndex);
@@ -1329,7 +1393,7 @@ export default function App() {
                 aria-pressed={isActive}
                 aria-label={ch.label}
                 title={`${ch.label} (${ch.id})`}
-                className={`inline-flex items-center justify-center min-w-[26px] sm:min-w-[34px] h-[28px] sm:h-[32px] px-1.5 sm:px-2 rounded-md font-mono text-xs font-medium transition-colors duration-200 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400 cursor-pointer ${
+                className={`inline-flex items-center justify-center min-w-[26px] sm:min-w-[34px] h-[28px] sm:h-[32px] px-1.5 sm:px-2 rounded-md font-mono text-xs font-medium transition-colors duration-300 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-300/80 cursor-pointer ${
                   isActive
                     ? 'bg-white/[0.16] text-zinc-50 border border-white/[0.22]'
                     : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] border border-transparent'
@@ -1351,10 +1415,14 @@ export default function App() {
             aria-pressed={soundEnabled}
             aria-label={soundEnabled ? 'Mute soundscape' : 'Enable soundscape'}
             title="Toggle sound (M)"
-            className={`pointer-events-auto inline-flex items-center justify-center gap-1.5 h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border backdrop-blur-sm text-xs font-medium transition-all duration-300 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 cursor-pointer ${
+            className={`pointer-events-auto inline-flex items-center justify-center gap-1.5 h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border backdrop-blur-sm text-xs font-medium transition-all duration-1000 ease-in-out whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300/80 cursor-pointer ${
               soundEnabled
-                ? 'border-amber-400/30 bg-[#040508]/55 text-amber-200/90 opacity-30 hover:opacity-100 focus-visible:opacity-100'
-                : 'border-white/[0.12] bg-[#040508]/65 text-zinc-300 opacity-75 hover:opacity-100 hover:text-zinc-100 focus-visible:opacity-100'
+                ? `border-amber-400/30 bg-[#040508]/55 text-amber-200/90 hover:opacity-100 focus-visible:opacity-100 ${
+                    isStill ? 'opacity-0' : 'opacity-30'
+                  }`
+                : `border-white/[0.12] bg-[#040508]/65 text-zinc-300 hover:opacity-100 hover:text-zinc-100 focus-visible:opacity-100 ${
+                    isStill ? 'opacity-0' : 'opacity-75'
+                  }`
             }`}
           >
             {soundEnabled ? (
@@ -1374,7 +1442,7 @@ export default function App() {
 
       <p
         aria-hidden={!showSoundInvite}
-        className={`pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-20 text-xs tracking-[0.12em] text-zinc-400/80 transition-opacity duration-700 whitespace-nowrap ${
+        className={`pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-20 text-xs tracking-[0.12em] text-zinc-400/80 transition-opacity duration-1000 whitespace-nowrap ${
           showSoundInvite ? 'opacity-100' : 'opacity-0'
         }`}
       >

@@ -131,7 +131,7 @@ export class BreathlessAudioEngine {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const target = this.enabled && this.playing ? 0.90 : 0.0001;
-    this.masterGain.gain.setTargetAtTime(target, now, 0.14);
+    this.masterGain.gain.setTargetAtTime(target, now, 0.36);
   }
 
   public setEnabled(next: boolean) {

@@ -199,7 +199,7 @@ export class NoirAudioEngine {
     const now = this.ctx.currentTime;
     const masterTarget = this.enabled ? 0.88 : 0.0001;
     const rainTarget = this.enabled && this.playing ? 0.105 : this.enabled ? 0.026 : 0.0001;
-    this.masterGain.gain.setTargetAtTime(masterTarget, now, 0.14);
+    this.masterGain.gain.setTargetAtTime(masterTarget, now, 0.36);
     this.rainGain.gain.setTargetAtTime(rainTarget, now, 0.22);
   }
 

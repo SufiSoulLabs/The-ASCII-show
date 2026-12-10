@@ -192,7 +192,7 @@ export class ScaleZoomAudioEngine {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const target = this.enabled && this.playing ? 0.88 : 0.0001;
-    this.masterGain.gain.setTargetAtTime(target, now, 0.16);
+    this.masterGain.gain.setTargetAtTime(target, now, 0.36);
   }
 
   public setEnabled(next: boolean) {
